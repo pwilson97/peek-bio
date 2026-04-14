@@ -42,9 +42,9 @@ keywords = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/patrickmwilson/peek-bio"
-Repository = "https://github.com/patrickmwilson/peek-bio"
-Issues = "https://github.com/patrickmwilson/peek-bio/issues"
+Homepage = "https://github.com/pwilson97/peek-bio"
+Repository = "https://github.com/pwilson97/peek-bio"
+Issues = "https://github.com/pwilson97/peek-bio/issues"
 
 [project.scripts]
 peek = "peek_bio.cli:main"
