@@ -1,0 +1,8 @@
+chr1	test	gene	100	500	.	+	.	gene_id "GENE1"; gene_name "TP53";
+chr1	test	transcript	100	500	.	+	.	gene_id "GENE1"; transcript_id "TX1";
+chr1	test	exon	100	200	.	+	.	gene_id "GENE1"; transcript_id "TX1";
+chr1	test	exon	300	500	.	+	.	gene_id "GENE1"; transcript_id "TX1";
+chr2	test	gene	1000	2000	.	-	.	gene_id "GENE2"; gene_name "BRCA1";
+chr2	test	transcript	1000	2000	.	-	.	gene_id "GENE2"; transcript_id "TX2";
+chr2	test	exon	1000	1500	.	-	.	gene_id "GENE2"; transcript_id "TX2";
+chr2	test	exon	1700	2000	.	-	.	gene_id "GENE2"; transcript_id "TX2";

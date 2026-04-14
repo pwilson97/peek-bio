@@ -1,0 +1,4 @@
+chrom	start	end	name
+chr1	100	200	peak_A
+chr1	300	400	peak_B
+chr2	500	600	peak_C

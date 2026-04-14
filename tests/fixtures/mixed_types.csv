@@ -1,0 +1,16 @@
+id,value,score,label
+0,10,10,normal
+1,8,3,normal
+2,9,0,normal
+3,43,1,normal
+4,66,3,normal
+5,28.569,4.85,normal
+6,54.384,7.23,normal
+7,88.356,5.76,normal
+8,25.057,4.73,normal
+9,41.299,0.94,normal
+10,NA,.,missing
+11,not_a_number,inf,broken
+twelve,,-,weird
+13,1e-5,NaN,scientific
+14,TRUE,FALSE,boolean_ish

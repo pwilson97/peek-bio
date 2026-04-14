@@ -1,0 +1,6 @@
+gene,score,category
+TP53,0.95,oncogene
+BRCA1,0.87,tumor_suppressor
+EGFR,NA,oncogene
+MYC,0.91,oncogene
+PTEN,0.72,tumor_suppressor

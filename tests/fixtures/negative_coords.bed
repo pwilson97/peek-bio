@@ -1,0 +1,7 @@
+chr1	1000	2000	good_peak_1	500	+
+chr1	5000	6000	good_peak_2	300	-
+chr1	-500	1000	bad_peak_1	100	+
+chr2	-1	500	bad_peak_2	200	-
+chr3	5000	3000	bad_peak_3	400	+
+chr2	10000	20000	good_peak_3	700	+
+chr5	0	100	edge_case	50	+

@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	100	.	A	G	30	PASS	.
+chr1	200	.	G	A	30	PASS	.
+chr1	300	.	C	T	30	PASS	.
+chr1	400	.	T	C	30	PASS	.
+chr1	500	.	A	C	30	PASS	.
+chr1	600	.	A	T	30	PASS	.
+chr1	700	.	C	A	30	PASS	.
+chr1	800	.	C	G	30	PASS	.
+chr1	900	.	G	C	30	PASS	.
+chr1	1000	.	G	T	30	PASS	.
+chr1	1100	.	T	A	30	PASS	.
+chr1	1200	.	T	G	30	PASS	.

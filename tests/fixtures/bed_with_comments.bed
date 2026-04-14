@@ -1,0 +1,21 @@
+# This is a BED file with comments
+# Generated for testing purposes
+chr3	10709845	10710577	peak_1	653	+
+chr3	12710303	12710953	peak_2	776	+
+chr1	9845165	9845425	peak_3	466	+
+chr2	40517250	40518776	peak_4	116	+
+chr2	18808512	18808926	peak_5	229	+
+# --- section break: high-confidence peaks ---
+chr4	36305002	36305667	peak_6	863	+
+chr1	32960325	32962361	peak_7	896	+
+chr3	35442816	35445447	peak_8	211	+
+chr4	34812042	34813149	peak_9	729	+
+chr1	49804451	49807349	peak_10	633	+
+# --- section break: low-confidence peaks ---
+# threshold: score >= 200
+chr3	31738713	31741548	peak_11	15	+
+chr1	33143931	33145776	peak_12	218	+
+chr1	33901385	33903401	peak_13	37	+
+chr1	22616558	22619249	peak_14	75	+
+chr1	9468574	9469900	peak_15	299	+
+# EOF

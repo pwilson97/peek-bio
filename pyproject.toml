@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "peek-bio"
+version = "0.1.0"
+description = "Instant file previews for genomics data"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.8"
+authors = [
+    { name = "Patrick Wilson" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+]
+keywords = [
+    "bioinformatics",
+    "genomics",
+    "bam",
+    "vcf",
+    "fastq",
+    "fasta",
+    "bed",
+    "gtf",
+    "csv",
+    "preview",
+    "cli",
+]
+
+[project.urls]
+Homepage = "https://github.com/patrickmwilson/peek-bio"
+Repository = "https://github.com/patrickmwilson/peek-bio"
+Issues = "https://github.com/patrickmwilson/peek-bio/issues"
+
+[project.scripts]
+peek = "peek_bio.cli:main"
+
+[project.optional-dependencies]
+excel = ["openpyxl>=3.0"]
+h5ad = ["anndata>=0.8"]
+bigwig = ["pyBigWig>=0.3"]
+bam = ["pysam>=0.20"]
+all = [
+    "openpyxl>=3.0",
+    "anndata>=0.8",
+    "pyBigWig>=0.3",
+    "pysam>=0.20",
+]
+dev = [
+    "pytest>=6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

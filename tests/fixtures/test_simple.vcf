@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chr2,length=242193529>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	100	.	A	G	30	PASS	.
+chr1	200	.	C	T	25	PASS	.
+chr1	300	.	G	A	40	PASS	.
+chr1	400	.	T	C	35	PASS	.
+chr2	100	.	A	T	20	PASS	.
+chr2	200	.	AA	A	15	PASS	.
+chr2	300	.	A	AG	22	PASS	.

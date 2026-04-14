@@ -1,0 +1,6 @@
+"gene","description","aliases","GO_terms"
+"TP53","tumor protein p53, isoform a","p53, LFS1, TRP53","GO:0006915, GO:0008283"
+"BRCA1","breast cancer type 1, susceptibility protein","RING finger protein 53, BRCA1/BRCA2-containing complex","GO:0006281, GO:0006974, GO:0045893"
+"FOXA1","forkhead box A1, aka ""HNF-3alpha""","HNF3A, TCF3A","GO:0006357, GO:0007275"
+"HNF4A","hepatocyte nuclear factor 4 alpha, variant 2","HNF4, NR2A1, TCF14","GO:0006355, GO:0007165"
+"MYC","v-myc avian myelocytomatosis viral oncogene homolog, ""master regulator""","c-Myc, bHLHe39","GO:0006355, GO:0008283, GO:0045944"

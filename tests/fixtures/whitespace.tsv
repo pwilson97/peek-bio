@@ -1,0 +1,12 @@
+chrom	start	end	name	score  
+
+chr1	1000	2000	peak_1	500
+chr1	3000	4000	peak_2	300  
+				
+chr2	5000	6000		200
+
+chr2	7000	8000	peak_4	100	
+chr3	9000	10000	peak_5 	 400
+  chr4	11000	12000	peak_6	600
+
+

@@ -1,0 +1,5 @@
+chr1	100	200	peak1	500	+
+chr1	300	500	peak2	800	-
+chr2	150	350	peak3	600	+
+chr2	400	900	peak4	950	-
+chr3	100	150	peak5	300	+
