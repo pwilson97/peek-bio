@@ -1,0 +1,5 @@
+chr1	test	exon	100	200	.	+	.	gene_id "GENE1"; transcript_id "TX1";
+chr1	test	exon	300	500	.	+	.	gene_id "GENE1"; transcript_id "TX1";
+chr2	test	exon	1000	1500	.	-	.	gene_id "GENE2"; transcript_id "TX2";
+chr2	test	exon	1700	2000	.	-	.	gene_id "GENE2"; transcript_id "TX2";
+chr2	test	CDS	1000	1300	.	-	.	gene_id "GENE2"; transcript_id "TX2";

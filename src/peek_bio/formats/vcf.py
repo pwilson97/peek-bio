@@ -41,6 +41,8 @@ def _collect_stats(path, is_compressed):
     qual_values = []
     transitions = 0
     transversions = 0
+    # Per-sample genotype tracking (first 10k variants only)
+    sample_gt_stats = None  # initialized after header is parsed
 
     with open_maybe_gzip(path, is_compressed) as f:
         for line in f:
@@ -55,6 +57,10 @@ def _collect_stats(path, is_compressed):
                 cols = line.split("\t")
                 if len(cols) > 9:
                     samples = cols[9:]
+                    sample_gt_stats = {
+                        s: {"called": 0, "het": 0, "hom_alt": 0, "missing": 0}
+                        for s in samples
+                    }
                 continue
 
             # Data line
@@ -88,6 +94,26 @@ def _collect_stats(path, is_compressed):
                 except ValueError:
                     pass
 
+            # Parse genotypes (first 10k variants, multi-sample only)
+            if sample_gt_stats and n_variants <= 10000 and len(fields) > 9:
+                fmt_fields = fields[8].split(":")
+                gt_idx = fmt_fields.index("GT") if "GT" in fmt_fields else -1
+                if gt_idx >= 0:
+                    for si, sname in enumerate(samples):
+                        if 9 + si < len(fields):
+                            gt_raw = fields[9 + si].split(":")[gt_idx] if gt_idx < len(fields[9 + si].split(":")) else "."
+                            gt = gt_raw.replace("|", "/")
+                            if gt in ("./.", ".", "."):
+                                sample_gt_stats[sname]["missing"] += 1
+                            else:
+                                sample_gt_stats[sname]["called"] += 1
+                                alleles = gt.split("/")
+                                if len(alleles) == 2:
+                                    if alleles[0] != alleles[1]:
+                                        sample_gt_stats[sname]["het"] += 1
+                                    elif alleles[0] != "0":
+                                        sample_gt_stats[sname]["hom_alt"] += 1
+
     return {
         "n_variants": n_variants,
         "samples": samples,
@@ -97,6 +123,7 @@ def _collect_stats(path, is_compressed):
         "qual_values": qual_values,
         "transitions": transitions,
         "transversions": transversions,
+        "sample_gt_stats": sample_gt_stats,
     }
 
 
@@ -200,6 +227,36 @@ def peek_vcf(path, is_compressed, opts):
                 print(f"          {Style.CYAN}{spaced_bar}{Style.RESET}")
                 print(f"          {Style.DIM}{spaced_labels}{Style.RESET}")
 
+    # Per-sample genotype stats (multi-sample VCFs)
+    sample_gt_stats = stats.get("sample_gt_stats")
+    if sample_gt_stats and n_samples > 0:
+        # Compute per-sample metrics
+        gt_rates = []
+        het_hom_ratios = []
+        for sname in samples:
+            sg = sample_gt_stats[sname]
+            total = sg["called"] + sg["missing"]
+            if total > 0:
+                rate = sg["called"] / total * 100
+                gt_rates.append(rate)
+            if sg["hom_alt"] > 0:
+                het_hom_ratios.append(sg["het"] / sg["hom_alt"])
+
+        if n_samples <= 3:
+            for sname in samples:
+                sg = sample_gt_stats[sname]
+                total = sg["called"] + sg["missing"]
+                rate = sg["called"] / total * 100 if total > 0 else 0
+                hh = f"{sg['het'] / sg['hom_alt']:.1f}" if sg["hom_alt"] > 0 else "n/a"
+                section(sname, f"{rate:.1f}% genotyped, {fmt_int(sg['het'])} het, {fmt_int(sg['hom_alt'])} hom-alt (het/hom {hh})")
+        else:
+            if gt_rates:
+                mean_rate = sum(gt_rates) / len(gt_rates)
+                section("Genotype rate", f"mean {mean_rate:.1f}% across {n_samples} samples")
+            if het_hom_ratios:
+                mean_hh = sum(het_hom_ratios) / len(het_hom_ratios)
+                section("Het/Hom ratio", f"mean {mean_hh:.2f} across {len(het_hom_ratios)} samples")
+
     # ── QC warnings ──────────────────────────────────────────────────
     warns = []
 
@@ -219,6 +276,12 @@ def peek_vcf(path, is_compressed, opts):
         fail_pct = filtered_count / total_calls * 100
         if fail_pct > 50:
             warns.append(f"{fail_pct:.0f}% of variants fail FILTER — heavy filtering applied")
+
+    # Low genotype rate
+    if sample_gt_stats and gt_rates:
+        mean_gt_rate = sum(gt_rates) / len(gt_rates)
+        if mean_gt_rate < 90:
+            warns.append(f"Low genotype rate ({mean_gt_rate:.0f}%). Many missing genotypes.")
 
     # Multiallelic fraction
     multi = variant_types.get("Multi-allelic", 0)

@@ -35,6 +35,10 @@ def peek_fastq(path, is_compressed, opts):
     pos_qual_first10 = {}  # positions 0-9
     pos_qual_last10 = {}   # positions -10 to -1
 
+    # Adapter detection — common 12bp prefixes
+    _ADAPTERS = ("AGATCGGAAGAG", "CTGTCTCTTATA")  # Illumina, Nextera
+    n_adapter_reads = 0
+
     # State machine: 0=@header, 1=sequence, 2=+line, 3=quality
     state = 0
     current_seq_len = 0
@@ -57,6 +61,12 @@ def peek_fastq(path, is_compressed, opts):
                 current_seq_len += len(seq)
                 upper = seq.upper()
                 current_seq_gc += upper.count("G") + upper.count("C")
+                # Check for adapter in last 20bp
+                tail = upper[-20:] if len(upper) >= 20 else upper
+                for adpt in _ADAPTERS:
+                    if adpt in tail:
+                        n_adapter_reads += 1
+                        break
                 state = 2
 
             elif state == 2:
@@ -170,6 +180,12 @@ def peek_fastq(path, is_compressed, opts):
     # GC content
     section("GC content", f"{gc_pct:.1f}%")
 
+    # Adapter content
+    if n_reads > 0 and n_adapter_reads > 0:
+        adapter_pct = n_adapter_reads / n_reads * 100
+        if adapter_pct >= 1:
+            section("Adapters", f"~{adapter_pct:.1f}% reads with adapter sequence")
+
     # ── QC warnings ──────────────────────────────────────────────────
     warns = []
     if q_mean < 20 and read_mean_quals:
@@ -195,6 +211,11 @@ def peek_fastq(path, is_compressed, opts):
 
     if gc_pct < 25 or gc_pct > 65:
         warns.append(f"Unusual GC content ({gc_pct:.1f}%) — expected 25–65% for most organisms")
+
+    if n_reads > 0 and n_adapter_reads > 0:
+        adapter_pct = n_adapter_reads / n_reads * 100
+        if adapter_pct > 5:
+            warns.append(f"Adapter contamination detected ({adapter_pct:.1f}%). Consider trimming with fastp or Trim Galore.")
 
     if warns:
         print()

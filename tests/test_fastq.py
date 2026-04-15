@@ -156,6 +156,56 @@ class TestFastqVarLen:
         assert abs(gc_val - 50.0) < 0.1
 
 
+class TestFastqAdapterDetection:
+    """test_adapter.fq: 10 reads, 4 contain Illumina adapter (AGATCGGAAGAG).
+
+    Reads 2, 4, 6, 8 have AGATCGGAAGAG in the last 20bp of sequence.
+    Reads 1, 3, 5, 7, 9, 10 are clean.
+    Adapter rate = 4/10 = 40%.
+    Should show Adapters section (>=1%) and trigger adapter QC warning (>5%).
+    """
+
+    def setup_method(self):
+        self.output = run_handler(peek_fastq, fixture_path("test_adapter.fq"))
+
+    def test_read_count(self):
+        header = extract_header(self.output)
+        assert "10 reads" in header
+
+    def test_adapter_section_shown(self):
+        adapter = extract_section(self.output, "Adapters")
+        assert adapter is not None
+        assert "adapter" in adapter.lower()
+
+    def test_adapter_percentage(self):
+        adapter = extract_section(self.output, "Adapters")
+        assert adapter is not None
+        m = re.search(r"([\d.]+)%", adapter)
+        assert m is not None
+        pct = float(m.group(1))
+        assert abs(pct - 40.0) < 1.0
+
+    def test_adapter_qc_warning(self):
+        assert has_qc_warning(self.output, "Adapter contamination")
+
+    def test_adapter_warning_mentions_trimming(self):
+        assert has_qc_warning(self.output, "fastp") or has_qc_warning(self.output, "Trim Galore")
+
+
+class TestFastq4ReadsNoAdapter:
+    """test_4reads.fq: 8bp reads, too short for adapter. No adapter section."""
+
+    def setup_method(self):
+        self.output = run_handler(peek_fastq, fixture_path("test_4reads.fq"))
+
+    def test_no_adapter_section(self):
+        adapter = extract_section(self.output, "Adapters")
+        assert adapter is None
+
+    def test_no_adapter_warning(self):
+        assert not has_qc_warning(self.output, "Adapter contamination")
+
+
 class TestFastqEmpty:
     """empty.fq: 0 bytes. Should not crash."""
 

@@ -34,7 +34,13 @@ from peek_bio.formats.csv_tsv import peek_csv, peek_tsv
 
 
 class TestSimpleCsv:
-    """test_simple.csv: 5 rows, 3 columns, 1 NA."""
+    """test_simple.csv: 5 rows, 3 columns, 1 NA.
+
+    score column (float): 0.95, 0.87, NA, 0.91, 0.72
+    Clean sorted: [0.72, 0.87, 0.91, 0.95]
+    Median = sorted[2] = 0.91
+    Mean = (0.72+0.87+0.91+0.95)/4 = 0.8625
+    """
 
     def setup_method(self):
         self.output = run_handler(peek_csv, fixture_path("test_simple.csv"))
@@ -63,6 +69,18 @@ class TestSimpleCsv:
         # After removing NA: all floats
         assert "score" in self.output
         assert "float" in self.output
+
+    def test_median_shown(self):
+        # Score summary should include median
+        assert "median" in self.output.lower()
+
+    def test_median_value(self):
+        # Median of [0.72, 0.87, 0.91, 0.95] = 0.91
+        assert "0.91" in self.output
+
+    def test_mean_value(self):
+        # Mean of [0.72, 0.87, 0.91, 0.95] = 0.8625 → displayed as 0.86
+        assert "0.86" in self.output
 
 
 class TestSimpleTsv:

@@ -164,3 +164,59 @@ class TestSparkbar:
         result = sparkbar([0, 100, 200])
         # Zero count should get the lowest bar (⡀)
         assert result[0] == "⡀"
+
+
+# ── summarize_column median ─────────────────────────────────────────
+
+class TestSummarizeColumnMedian:
+    """summarize_column now shows median alongside mean for numeric columns."""
+
+    def test_int_median_shown(self):
+        """Integer column with >10 unique values shows median."""
+        values = [str(x) for x in range(1, 12)]  # 1..11
+        result = summarize_column(values, "int")
+        assert "median" in result
+
+    def test_int_median_value(self):
+        """Median of [1..11] = sorted[5] = 6."""
+        values = [str(x) for x in range(1, 12)]
+        result = summarize_column(values, "int")
+        import re
+        m = re.search(r"median:\s*([\d,]+)", result)
+        assert m is not None
+        assert int(m.group(1).replace(",", "")) == 6
+
+    def test_int_mean_still_shown(self):
+        """Mean should still appear alongside median."""
+        values = [str(x) for x in range(1, 12)]
+        result = summarize_column(values, "int")
+        assert "mean" in result
+
+    def test_float_median_shown(self):
+        """Float column shows median."""
+        values = ["0.5", "1.5", "2.5", "3.5", "4.5"]
+        result = summarize_column(values, "float")
+        assert "median" in result
+
+    def test_float_median_value(self):
+        """Median of [0.5, 1.5, 2.5, 3.5, 4.5] = 2.5."""
+        values = ["0.5", "1.5", "2.5", "3.5", "4.5"]
+        result = summarize_column(values, "float")
+        import re
+        m = re.search(r"median:\s*([\d.]+)", result)
+        assert m is not None
+        assert abs(float(m.group(1)) - 2.5) < 0.01
+
+    def test_float_both_median_and_mean(self):
+        """Both median and mean in output."""
+        values = ["0.5", "1.5", "2.5", "3.5", "4.5"]
+        result = summarize_column(values, "float")
+        assert "median:" in result
+        assert "mean:" in result
+
+    def test_few_unique_ints_no_median(self):
+        """Integer column with <=10 unique values shows unique list, not median."""
+        values = ["1", "2", "3"]
+        result = summarize_column(values, "int")
+        assert "unique" in result
+        assert "median" not in result

@@ -132,19 +132,22 @@ def summarize_column(values, dtype):
         if len(set(nums)) <= 10:
             unique = sorted(set(nums))
             return f"{', '.join(str(u) for u in unique)}  ({len(set(nums))} unique)"
+        median = nums_s[len(nums_s) // 2]
+        mean = int(sum(nums) / len(nums))
         spark = sparkline(nums, bins=12)
         spark_str = f"  {_spark_color()}{spark}{_spark_reset()}" if spark else ""
-        return f"{fmt_int(nums_s[0])} … {fmt_int(nums_s[-1])}  (mean: {fmt_int(int(sum(nums)/len(nums)))}){spark_str}"
+        return f"{fmt_int(nums_s[0])} … {fmt_int(nums_s[-1])}  (median: {fmt_int(median)}, mean: {fmt_int(mean)}){spark_str}"
 
     if dtype == "float":
         nums = [float(v) for v in clean]
         nums_s = sorted(nums)
         if nums_s[0] == nums_s[-1]:
             return f"{fmt_float(nums_s[0])} (all equal)"
+        median = nums_s[len(nums_s) // 2]
         mean = sum(nums) / len(nums)
         spark = sparkline(nums, bins=12)
         spark_str = f"  {_spark_color()}{spark}{_spark_reset()}" if spark else ""
-        return f"{fmt_float(nums_s[0])} … {fmt_float(nums_s[-1])}  (mean: {fmt_float(mean)}){spark_str}"
+        return f"{fmt_float(nums_s[0])} … {fmt_float(nums_s[-1])}  (median: {fmt_float(median)}, mean: {fmt_float(mean)}){spark_str}"
 
     # String type
     unique = list(dict.fromkeys(clean))  # preserve order, deduplicate

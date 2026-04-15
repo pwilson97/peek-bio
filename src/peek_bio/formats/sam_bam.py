@@ -187,6 +187,7 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
     max_sample = 10000
     mapqs = []
     read_lengths = []
+    insert_sizes = []
     n_paired = 0
     n_duplicate = 0
     n_secondary = 0
@@ -209,6 +210,9 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
                     read_lengths.append(read.query_length)
                 if read.is_paired:
                     n_paired += 1
+                    tlen = read.template_length
+                    if tlen and 0 < tlen < 10000:
+                        insert_sizes.append(tlen)
                 if read.is_duplicate:
                     n_duplicate += 1
                 if read.is_secondary:
@@ -315,6 +319,21 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
                 section("Read length", f"{fmt_int(rl_median)} bp")
             elif read_lengths:
                 section("Read length", f"{fmt_int(rl_min)}–{fmt_int(rl_max)} bp (median {fmt_int(rl_median)})")
+
+    # Insert size (paired-end only)
+    if is_paired and insert_sizes:
+        is_sorted = sorted(insert_sizes)
+        is_mean = sum(insert_sizes) / len(insert_sizes)
+        is_median = is_sorted[len(is_sorted) // 2]
+        is_min = is_sorted[0]
+        is_max = is_sorted[-1]
+        spark = sparkline(insert_sizes)
+        spark_str = f"  {Style.CYAN}{spark}{Style.RESET}" if spark else ""
+        section(
+            "Insert size",
+            f"mean {fmt_int(int(is_mean))}  median {fmt_int(is_median)}  "
+            f"range {fmt_int(is_min)}–{fmt_int(is_max)}{spark_str}",
+        )
 
     # Read groups — count only, names if ≤3
     if n_read_groups > 0:

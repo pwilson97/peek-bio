@@ -200,3 +200,88 @@ class TestLowMapping150Sam:
         so = extract_section(self.output, "Sort order")
         assert so is not None
         assert "unsorted" in so.lower()
+
+
+@pytest.mark.skipif(not _HAS_PYSAM, reason="pysam not installed")
+class TestInsertSizeSam:
+    """test_insert_size.sam: 5 proper pairs (10 reads), 50bp reads.
+
+    Template lengths (positive TLEN only, from first-in-pair reads):
+      pair1: TLEN=300
+      pair2: TLEN=250
+      pair3: TLEN=400
+      pair4: TLEN=250
+      pair5: TLEN=350
+
+    Sorted: [250, 250, 300, 350, 400]
+    Mean = (300+250+400+250+350)/5 = 1550/5 = 310
+    Median = sorted[2] = 300
+    Min = 250, Max = 400
+    """
+
+    def setup_method(self):
+        self.output = run_handler(peek_sam_bam, fixture_path("test_insert_size.sam"))
+
+    def test_paired_detected(self):
+        paired = extract_section(self.output, "Paired")
+        assert paired is not None
+        assert "yes" in paired.lower()
+
+    def test_insert_size_shown(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+
+    def test_insert_size_mean(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+        m = re.search(r"mean\s+([\d,]+)", isize)
+        assert m is not None
+        mean_val = int(m.group(1).replace(",", ""))
+        assert abs(mean_val - 310) < 2
+
+    def test_insert_size_median(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+        m = re.search(r"median\s+([\d,]+)", isize)
+        assert m is not None
+        median_val = int(m.group(1).replace(",", ""))
+        assert median_val == 300
+
+    def test_insert_size_range(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+        assert "250" in isize
+        assert "400" in isize
+
+
+@pytest.mark.skipif(not _HAS_PYSAM, reason="pysam not installed")
+class TestPairedSamInsertSize:
+    """test_paired.sam: 3 pairs, all TLEN=208 (positive) or -208 (negative).
+
+    Positive TLENs only: [208, 208, 208]
+    Mean = 208, Median = 208, Min = 208, Max = 208
+    """
+
+    def setup_method(self):
+        self.output = run_handler(peek_sam_bam, fixture_path("test_paired.sam"))
+
+    def test_insert_size_shown(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+
+    def test_insert_size_value(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is not None
+        assert "208" in isize
+
+
+@pytest.mark.skipif(not _HAS_PYSAM, reason="pysam not installed")
+class TestSimpleSamNoInsertSize:
+    """test_simple.sam: single-end reads. No insert size section."""
+
+    def setup_method(self):
+        self.output = run_handler(peek_sam_bam, fixture_path("test_simple.sam"))
+
+    def test_no_insert_size(self):
+        isize = extract_section(self.output, "Insert size")
+        assert isize is None

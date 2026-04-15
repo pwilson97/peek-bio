@@ -7,6 +7,7 @@ from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
     header_line,
+    qc_warn,
     section,
     separator,
 )
@@ -37,6 +38,8 @@ def peek_gtf(path, is_compressed, opts):
     chr_counts = Counter()
     gene_names = set()
     gene_ids = set()
+    n_gene_features = 0
+    n_gene_no_id = 0
     n_comments = 0
 
     with open_maybe_gzip(path, is_compressed) as f:
@@ -77,6 +80,12 @@ def peek_gtf(path, is_compressed, opts):
                 name = _extract_gff_attr(attrs, "Name")
                 if name and not gn and not alias:
                     gene_names.add(name)
+
+                # Track gene_id coverage for QC
+                if feature_type == "gene":
+                    n_gene_features += 1
+                    if not gi:
+                        n_gene_no_id += 1
 
     if n_features == 0:
         header_line(os.path.basename(path), "empty file")
@@ -169,6 +178,23 @@ def peek_gtf(path, is_compressed, opts):
                     spaced_labels += label
             print(f"          {Style.CYAN}{spaced_bar}{Style.RESET}")
             print(f"          {Style.DIM}{spaced_labels}{Style.RESET}")
+
+    # ── QC warnings ──────────────────────────────────────────────────
+    warns = []
+    if "gene" not in feature_counts and "nucleotide_motif" not in feature_counts:
+        top_types = ", ".join(ft for ft, _ in sorted_features[:3])
+        warns.append(f"No gene-level features found, file contains only {top_types}")
+    if n_gene_features > 0 and n_gene_no_id > 0:
+        pct = n_gene_no_id / n_gene_features * 100
+        if pct > 20:
+            warns.append(f"Many gene features lack gene_id attribute ({pct:.0f}%)")
+    if len(chr_counts) == 1:
+        only_chr = list(chr_counts.keys())[0]
+        warns.append(f"All features on {only_chr}; may be a subset")
+    if warns:
+        print()
+        for w in warns:
+            qc_warn(w)
 
 
 def _extract_attr(attrs_str, key):

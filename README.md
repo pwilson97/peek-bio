@@ -19,12 +19,12 @@ $ peek deseq2_results.csv
  ────────────────────────────────────────────────────────────────────
  Columns:
                    str    0610005C13Rik, 0610009B22Rik, ...  (1,000 unique)
-   baseMean        float  3.92 … 1983.92  (mean: 59.32)  ⡇⡀⡀⡀⡀⡀⡀⡀⡀⡀
-   log2FoldChange  float  -3.29 … 3.60  (mean: -0.04)    ⡀⡀⡀⡀⡀⡇⡄⡀⡀⡀⡀⡀
-   lfcSE           float  0.11 … 1.23  (mean: 0.40)      ⡄⡇⡆⡄⡄⡄⡀⡀⡀⡀⡀⡀
-   stat            float  -5.94 … 8.10  (mean: -0.11)    ⡀⡀⡀⡀⡇⡆⡄⡀⡀⡀⡀
-   pvalue          float  5.46e-16 … 1.00  (mean: 0.45)  ⡇⡄⡄⡄⡄⡄⡄⡀⡄⡄⡄⡄
-   padj            float  3.42e-13 … 1.00  (mean: 0.81)  ⡀⡀⡀⡀⡀⡀⡀⡀⡀⡀⡀⡇
+   baseMean        float  3.92 … 1983.92  (median: 25.32, mean: 59.32)  ⡇⡀⡀⡀⡀⡀⡀⡀⡀⡀
+   log2FoldChange  float  -3.29 … 3.60  (median: -0.02, mean: -0.04)    ⡀⡀⡀⡀⡀⡇⡄⡀⡀⡀⡀⡀
+   lfcSE           float  0.11 … 1.23  (median: 0.35, mean: 0.40)       ⡄⡇⡆⡄⡄⡄⡀⡀⡀⡀⡀⡀
+   stat            float  -5.94 … 8.10  (median: -0.06, mean: -0.11)    ⡀⡀⡀⡀⡇⡆⡄⡀⡀⡀⡀
+   pvalue          float  5.46e-16 … 1.00  (median: 0.37, mean: 0.45)   ⡇⡄⡄⡄⡄⡄⡄⡀⡄⡄⡄⡄
+   padj            float  3.42e-13 … 1.00  (median: 0.95, mean: 0.81)   ⡀⡀⡀⡀⡀⡀⡀⡀⡀⡀⡀⡇
 
  Missing:  pvalue (1)
 ```
@@ -38,6 +38,7 @@ $ peek NA12878.bam
  Reads:  60,749 mapped (98.6%), 865 unmapped
  Flags:  0.1% duplicates, 1.5% supplementary
  Paired:  yes (2×250 bp)
+ Insert size:  mean 449  median 428  range 100–999  ⡀⡀⡀⡀⡆⡇⡄⡄⡄⡀⡀⡀
  Read groups:  3  (NA12878, NA12878, NA12878)
  Sort order:  coordinate
  Programs:  bwamem, MarkDuplicates, GATK ApplyBQSR
@@ -96,9 +97,14 @@ peek flags common issues automatically:
 - Unusual GC content (outside 25-65%)
 - High N content in assemblies (>20%)
 - Low mean base quality in FASTQ (<Q20)
+- Adapter contamination in FASTQ (>5%)
 - Low mapping rate in BAM/SAM (<80%)
 - Low MAPQ scores (<20 mean)
 - High duplicate rate (>30%)
+- Ts/Tv ratio out of range in VCF
+- Low genotype rate in multi-sample VCF (<90%)
+- No gene features or missing gene_id in GTF
+- Single-chromosome GTF (possible subset)
 - Columns with >50% missing data
 - Mixed-type columns (numbers and strings mixed together)
 

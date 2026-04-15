@@ -13,6 +13,7 @@ from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
     header_line,
+    qc_warn,
     section,
     separator,
     warning,
@@ -86,6 +87,21 @@ def peek_h5ad(path, is_compressed, opts):
         preview = ", ".join(uns_keys[:8])
         suffix = ", ..." if len(uns_keys) > 8 else ""
         section("uns keys", f"{preview}{suffix}")
+
+    # ── QC warnings ──────────────────────────────────────────────────
+    warns = []
+    if n_obs < 100:
+        warns.append(f"Very few observations ({fmt_int(n_obs)})")
+    if n_var < 100:
+        warns.append(f"Very few variables ({fmt_int(n_var)})")
+    if not obs_cols:
+        warns.append("No observation metadata (obs is empty)")
+    if not obsm_keys:
+        warns.append("No embeddings found (obsm is empty), dimensionality reduction may not have been run")
+    if warns:
+        print()
+        for w in warns:
+            qc_warn(w)
 
     adata.file.close()
 

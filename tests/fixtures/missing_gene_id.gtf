@@ -1,0 +1,5 @@
+chr1	test	gene	100	500	.	+	.	gene_name "TP53";
+chr1	test	gene	600	900	.	+	.	gene_name "BRCA1";
+chr1	test	gene	1000	1500	.	+	.	gene_id "GENE3"; gene_name "EGFR";
+chr2	test	gene	100	500	.	-	.	gene_name "MYC";
+chr2	test	gene	600	900	.	-	.	gene_name "PTEN";

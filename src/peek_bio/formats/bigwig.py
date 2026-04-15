@@ -13,6 +13,7 @@ from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
     header_line,
+    qc_warn,
     section,
     separator,
     warning,
@@ -145,6 +146,18 @@ def peek_bigwig(path, is_compressed, opts):
                 spaced_labels += label
         print(f"          {Style.CYAN}{spaced_bar}{Style.RESET}")
         print(f"          {Style.DIM}{spaced_labels}{Style.RESET}")
+
+    # ── QC warnings ──────────────────────────────────────────────────
+    warns = []
+    if global_min is not None and global_max is not None:
+        if global_min == 0 and global_max == 0:
+            warns.append("Signal is all zeros")
+    if total_intervals == 0:
+        warns.append("No signal intervals detected")
+    if warns:
+        print()
+        for w in warns:
+            qc_warn(w)
 
     bw.close()
 
