@@ -33,6 +33,26 @@ from conftest import extract_header, extract_section, fixture_path, has_qc_warni
 from peek_bio.formats.csv_tsv import peek_csv, peek_tsv
 
 
+class TestFileSizeInHeader:
+    """Test that file_size from opts appears in the header."""
+
+    def test_csv_shows_file_size(self):
+        output = run_handler(
+            peek_csv,
+            fixture_path("test_simple.csv"),
+            opts={"head": 5, "file_size": "1.2 KB"},
+        )
+        assert "1.2 KB" in output
+
+    def test_csv_no_size_when_absent(self):
+        output = run_handler(peek_csv, fixture_path("test_simple.csv"))
+        # Without file_size in opts, no size should appear in parens after filename
+        header_line = output.splitlines()[0]
+        # The filename part (before —) should not have a size
+        before_dash = header_line.split("—")[0]
+        assert "KB" not in before_dash and "MB" not in before_dash
+
+
 class TestSimpleCsv:
     """test_simple.csv: 5 rows, 3 columns, 1 NA.
 

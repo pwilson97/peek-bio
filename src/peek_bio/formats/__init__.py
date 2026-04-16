@@ -25,6 +25,7 @@ _FORMAT_MODULES = {
     FormatType.SAM: ("sam_bam", True),
     FormatType.BAM: ("sam_bam", True),
     FormatType.CRAM: ("sam_bam", True),
+    FormatType.MTX: ("mtx", False),
 }
 
 

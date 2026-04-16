@@ -6,6 +6,7 @@ from collections import Counter
 from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -98,8 +99,11 @@ def peek_gtf(path, is_compressed, opts):
         os.path.basename(path),
         f"{fmt_int(n_features)} features",
         fmt_name,
+        size=opts.get("file_size"),
     )
     separator()
+
+    ex = opts.get("explain", False)
 
     # Feature type breakdown — sorted by count, show top types
     sorted_features = sorted(feature_counts.items(), key=lambda x: -x[1])
@@ -115,6 +119,11 @@ def peek_gtf(path, is_compressed, opts):
         if remaining > 0:
             summary += f", ...  ({remaining} more types)"
         section("Features", summary)
+    if ex:
+        explain([
+            "Feature types describe what each row represents: gene, transcript, exon, CDS, etc.",
+            "A typical gene annotation has genes > transcripts > exons in a hierarchy.",
+        ])
 
     # Source(s)
     if source_counts:
@@ -127,6 +136,8 @@ def peek_gtf(path, is_compressed, opts):
         else:
             parts = [f"{s} ({fmt_int(c)})" for s, c in sorted_sources[:3]]
             section("Source", f"{', '.join(parts)}, ...  ({len(sorted_sources)} total)")
+    if ex and source_counts:
+        explain("Source = the program or database that produced these annotations (e.g., HAVANA, Ensembl, StringTie).")
 
     # Gene count (from attributes)
     if gene_ids:

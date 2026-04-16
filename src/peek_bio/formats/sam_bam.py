@@ -13,6 +13,7 @@ except ImportError:
 from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -157,6 +158,37 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
     pg_list = hdr.get("PG", [])
     pg_names = [pg.get("PN", pg.get("ID", "?")) for pg in pg_list]
 
+    # CRAM reference URI — extract from @SQ UR: tags
+    cram_ref_uri = None
+    cram_ref_missing = False
+    if fmt == FormatType.CRAM:
+        sq_list = hdr.get("SQ", [])
+        # Collect unique UR values
+        ur_values = set()
+        for sq in sq_list:
+            ur = sq.get("UR", "")
+            if ur:
+                ur_values.add(ur)
+        if ur_values:
+            # Usually all SQ lines point to the same reference file
+            # Show the common path/filename, not the full URI for each contig
+            uris = sorted(ur_values)
+            if len(uris) == 1:
+                cram_ref_uri = uris[0]
+            else:
+                # Multiple URIs — just show count
+                cram_ref_uri = f"{len(uris)} reference URIs"
+
+        # Try to read one record to check if reference is resolvable
+        try:
+            test_iter = af.fetch(until_eof=True)
+            test_read = next(test_iter, None)
+            if test_read is not None:
+                # Try to access the sequence — this forces reference resolution
+                _ = test_read.query_sequence
+        except Exception:
+            cram_ref_missing = True
+
     # ── Index stats (fast, if available) ──────────────────────────────
     has_index = False
     total_mapped = 0
@@ -259,6 +291,8 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
         mapq_mean = mapq_median = 0
 
     # ── Display ───────────────────────────────────────────────────────
+    ex = opts.get("explain", False)
+
     parts = []
     if has_index:
         parts.append(f"{fmt_int(total_reads)} reads")
@@ -267,7 +301,7 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
     idx_str = ", indexed" if has_index else ""
     summary = ", ".join(parts) if parts else f"{label} file"
 
-    header_line(os.path.basename(path), summary, f"{label}{idx_str}")
+    header_line(os.path.basename(path), summary, f"{label}{idx_str}", size=opts.get("file_size"))
     separator()
 
     # Reference genome + build detection
@@ -277,6 +311,24 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
         if genome:
             ref_str += f"  [{genome}]"
         section("Reference", ref_str)
+        if ex:
+            explain("The genome build these reads were aligned to. GRCh38 = latest human, hg19 = older human.")
+
+    # CRAM reference URI (only for CRAM files)
+    if cram_ref_uri:
+        # Show just the filename portion if it's a path
+        display_uri = cram_ref_uri
+        if "/" in display_uri:
+            display_uri = display_uri.rsplit("/", 1)[-1]
+        if cram_ref_missing:
+            section("CRAM ref", f"{display_uri}  {Style.YELLOW}(not found){Style.RESET}")
+        else:
+            section("CRAM ref", display_uri)
+        if ex:
+            explain([
+                "CRAM stores differences from a reference FASTA (unlike BAM which stores full sequences).",
+                "The reference must be available locally to decode reads. Set $REF_PATH if missing.",
+            ])
 
     # Read counts + mapping rate
     if has_index and total_reads > 0:
@@ -285,12 +337,15 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
             map_str += f" ({mapping_rate:.1f}%)"
         map_str += f", {fmt_int(total_unmapped)} unmapped"
         section("Reads", map_str)
+        if ex:
+            explain("Mapped = aligned to a position on the reference. Unmapped = no confident alignment found.")
     elif not has_index and n_sampled > 0:
-        # Estimate from sampled reads
         samp_mapped_pct = n_mapped_sample / n_sampled * 100
         map_str = f"~{samp_mapped_pct:.0f}% mapped"
         map_str += f" {Style.DIM}(from {fmt_int(n_sampled)} sampled){Style.RESET}"
         section("Reads", map_str)
+        if ex:
+            explain("Estimated from a sample of reads. No index available for exact counts.")
 
     # Flag stats (from sampled reads)
     if n_sampled > 0:
@@ -306,19 +361,27 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
             flag_parts.append(f"{sup_pct:.1f}% supplementary")
         if flag_parts:
             section("Flags", ", ".join(flag_parts))
+            if ex:
+                explain([
+                    "Duplicates = PCR or optical duplicates (same fragment sequenced twice).",
+                    "Secondary = read aligned to multiple places, this is a non-primary hit.",
+                    "Supplementary = part of a chimeric alignment (read split across locations).",
+                ])
 
     # Paired-end + read length
     if n_sampled > 0:
         if is_paired:
             if all_same_rl:
-                section("Paired", f"yes (2×{fmt_int(rl_median)} bp)")
+                section("Paired", f"yes (2x{fmt_int(rl_median)} bp)")
             else:
-                section("Paired", f"yes ({fmt_int(rl_min)}–{fmt_int(rl_max)} bp)")
+                section("Paired", f"yes ({fmt_int(rl_min)}-{fmt_int(rl_max)} bp)")
+            if ex:
+                explain("Paired-end: each DNA fragment is read from both ends. 2x150 bp is the most common setup.")
         else:
             if all_same_rl and rl_median > 0:
                 section("Read length", f"{fmt_int(rl_median)} bp")
             elif read_lengths:
-                section("Read length", f"{fmt_int(rl_min)}–{fmt_int(rl_max)} bp (median {fmt_int(rl_median)})")
+                section("Read length", f"{fmt_int(rl_min)}-{fmt_int(rl_max)} bp (median {fmt_int(rl_median)})")
 
     # Insert size (paired-end only)
     if is_paired and insert_sizes:
@@ -332,8 +395,13 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
         section(
             "Insert size",
             f"mean {fmt_int(int(is_mean))}  median {fmt_int(is_median)}  "
-            f"range {fmt_int(is_min)}–{fmt_int(is_max)}{spark_str}",
+            f"range {fmt_int(is_min)}-{fmt_int(is_max)}{spark_str}",
         )
+        if ex:
+            explain([
+                "Distance between the two paired reads on the reference (i.e., the DNA fragment length).",
+                "Typical for Illumina WGS: 300-500 bp. Very wide or bimodal distributions suggest library issues.",
+            ])
 
     # Read groups — count only, names if ≤3
     if n_read_groups > 0:
@@ -342,19 +410,30 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
             section("Read groups", f"{n_read_groups}  ({', '.join(rg_names)})")
         else:
             section("Read groups", fmt_int(n_read_groups))
+        if ex:
+            explain("Read groups identify samples, libraries, or sequencing runs within the same file.")
 
     # Sort order
     section("Sort order", sort_order)
+    if ex:
+        explain("Coordinate-sorted = ordered by genome position (required for most tools). Queryname = sorted by read name.")
 
     # Programs — names only (no versions)
     if pg_names:
         section("Programs", ", ".join(pg_names))
+        if ex:
+            explain("Tools recorded in the file header (e.g., bwa for alignment, GATK for processing).")
 
     # MAPQ distribution
     if mapqs:
         spark = sparkline(mapqs)
         spark_str = f"  {Style.CYAN}{spark}{Style.RESET}" if spark else ""
         section("MAPQ", f"mean {mapq_mean:.1f}  median {mapq_median}{spark_str}")
+        if ex:
+            explain([
+                "Mapping quality: confidence that each read is aligned to the correct position.",
+                "60 = near-certain. 0 = equally likely at multiple locations. Below 20 = ambiguous.",
+            ])
 
     # Chromosome sparkbar (from index stats)
     if per_ref_counts and n_refs <= 50:
@@ -405,6 +484,11 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
         warns.append(f"Low MAPQ (mean {mapq_mean:.1f}) — many ambiguously mapped reads")
     if sort_order == "unsorted" and has_index:
         warns.append("File is indexed but header says unsorted — header may be wrong")
+    if cram_ref_missing:
+        ref_hint = ""
+        if cram_ref_uri:
+            ref_hint = f" Expected: {cram_ref_uri}."
+        warns.append(f"CRAM reference not found.{ref_hint} Set $REF_PATH or provide the reference FASTA.")
     if warns:
         print()
         for w in warns:

@@ -22,6 +22,7 @@ class FormatType(Enum):
     SAM = auto()
     BAM = auto()
     CRAM = auto()
+    MTX = auto()
     UNKNOWN = auto()
 
 
@@ -49,6 +50,7 @@ _EXT_MAP = {
     ".sam": FormatType.SAM,
     ".bam": FormatType.BAM,
     ".cram": FormatType.CRAM,
+    ".mtx": FormatType.MTX,
 }
 
 # Index / auxiliary files that we recognize but don't preview
@@ -66,6 +68,7 @@ _COMPRESSIBLE = {
     FormatType.NARROWPEAK, FormatType.BROADPEAK, FormatType.BEDGRAPH,
     FormatType.GTF, FormatType.GFF, FormatType.FASTA, FormatType.FASTQ,
     FormatType.VCF,
+    FormatType.MTX,
 }
 
 # Excel magic bytes (ZIP header for .xlsx, OLE for .xls)
@@ -179,6 +182,96 @@ def _sniff_delimited(path, is_compressed):
         return FormatType.UNKNOWN
 
 
+def _sniff_content(path, is_compressed):
+    """Detect format by reading the first few lines of a text file.
+
+    Used as a fallback when extension-based detection fails (e.g., URLs
+    with non-standard filenames). Checks for distinctive format markers.
+    """
+    import gzip as _gzip
+
+    try:
+        if is_compressed:
+            f = _gzip.open(path, "rt", encoding="utf-8", errors="replace")
+        else:
+            f = open(path, "r", encoding="utf-8", errors="replace")
+
+        lines = []
+        with f:
+            for line in f:
+                lines.append(line.rstrip("\n\r"))
+                if len(lines) >= 20:
+                    break
+
+        if not lines:
+            return FormatType.UNKNOWN
+
+        first = lines[0]
+
+        # MTX (Matrix Market): starts with %%MatrixMarket
+        if first.startswith("%%MatrixMarket"):
+            return FormatType.MTX
+
+        # VCF: starts with ##fileformat=VCF
+        if first.startswith("##fileformat=VCF"):
+            return FormatType.VCF
+
+        # GTF/GFF: starts with ##gff-version or has GTF-style 9 tab columns
+        if first.startswith("##gff-version"):
+            return FormatType.GFF
+
+        # FASTA: starts with >
+        if first.startswith(">"):
+            return FormatType.FASTA
+
+        # FASTQ: starts with @ and has the 4-line pattern
+        if first.startswith("@") and len(lines) >= 4:
+            # Line 3 should be "+" (separator)
+            if lines[2].startswith("+"):
+                return FormatType.FASTQ
+
+        # SAM: starts with @HD, @SQ, @RG, @PG, or @CO
+        if first.startswith(("@HD\t", "@SQ\t", "@RG\t", "@PG\t", "@CO\t")):
+            return FormatType.SAM
+        # SAM data lines: check for tab-separated with valid flags
+        for line in lines:
+            if line.startswith("#") or line.startswith("@"):
+                continue
+            cols = line.split("\t")
+            if len(cols) >= 11:
+                try:
+                    int(cols[1])  # FLAG
+                    int(cols[3])  # POS
+                    int(cols[4])  # MAPQ
+                    return FormatType.SAM
+                except ValueError:
+                    pass
+            break
+
+        # GTF: look for 9 tab columns with feature types in col 3
+        _gtf_features = {"gene", "transcript", "exon", "CDS", "start_codon",
+                         "stop_codon", "five_prime_utr", "three_prime_utr",
+                         "nucleotide_motif", "region", "mRNA"}
+        for line in lines:
+            if line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) == 9 and cols[2] in _gtf_features:
+                # Check if col 4 and 5 are integers (start/end)
+                try:
+                    int(cols[3])
+                    int(cols[4])
+                    return FormatType.GTF
+                except ValueError:
+                    pass
+            break
+
+    except Exception:
+        pass
+
+    return FormatType.UNKNOWN
+
+
 def detect_format(path):
     """Detect file format. Returns (FormatType, is_compressed)."""
     basename = os.path.basename(path)
@@ -232,7 +325,12 @@ def detect_format(path):
         except Exception:
             pass
 
-        # Sniff content for delimited / BED
+        # Sniff content for text-based genomics formats
+        sniffed = _sniff_content(path, is_compressed)
+        if sniffed != FormatType.UNKNOWN:
+            return sniffed, is_compressed
+
+        # Last resort: try delimited detection for .txt or no extension
         if ext in (".txt", ""):
             return _sniff_delimited(path, is_compressed), is_compressed
 
@@ -259,6 +357,7 @@ def format_label(fmt):
         FormatType.SAM: "SAM",
         FormatType.BAM: "BAM",
         FormatType.CRAM: "CRAM",
+        FormatType.MTX: "MTX",
         FormatType.UNKNOWN: "Unknown",
     }
     return labels.get(fmt, "Unknown")

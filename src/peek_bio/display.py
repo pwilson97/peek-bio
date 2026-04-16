@@ -57,13 +57,16 @@ def terminal_width():
             return 80
 
 
-def header_line(filename, summary, detail=None):
+def header_line(filename, summary, detail=None, size=None):
     """Print the header: filename — summary.
 
-    Example: peaks.narrowPeak — 43,217 peaks (narrowPeak format, sorted)
+    Example: peaks.narrowPeak (1.2 MB) — 43,217 peaks (narrowPeak format, sorted)
     """
+    name_part = f" {Style.BOLD}{Style.CYAN}{filename}{Style.RESET}"
+    if size:
+        name_part += f" {Style.DIM}({size}){Style.RESET}"
     parts = [
-        f" {Style.BOLD}{Style.CYAN}{filename}{Style.RESET}",
+        name_part,
         f" {Style.DIM}—{Style.RESET} ",
         summary,
     ]
@@ -177,6 +180,20 @@ def table(headers, rows, max_rows=None):
 
     if truncated:
         print(f"   {Style.DIM}... ({truncated:,} more rows){Style.RESET}")
+
+
+def explain(text):
+    """Print an explanation annotation (for --explain mode).
+
+    Shown as a dim, indented line with a ↳ prefix.
+    Multi-line explanations are supported: pass a list of strings.
+    """
+    if isinstance(text, (list, tuple)):
+        for i, line in enumerate(text):
+            prefix = "↳" if i == 0 else " "
+            print(f"   {Style.DIM}{prefix} {line}{Style.RESET}")
+    else:
+        print(f"   {Style.DIM}↳ {text}{Style.RESET}")
 
 
 def warning(msg):

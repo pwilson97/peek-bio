@@ -149,6 +149,7 @@ def peek_csv(path, is_compressed, opts):
         os.path.basename(path),
         f"{count_str} x {n_cols}",
         f"{format_label(fmt)}, {_delimiter_name(delim)}",
+        size=opts.get("file_size"),
     )
     separator()
 

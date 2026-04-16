@@ -1,12 +1,65 @@
 """VCF format handler."""
 
 import os
+import re
 from collections import Counter
 
 from peek_bio.detect import FormatType
-from peek_bio.display import Style, header_line, qc_warn, section, separator
+from peek_bio.display import Style, explain, header_line, qc_warn, section, separator
 from peek_bio.formats import register
 from peek_bio.utils import fmt_int, fmt_float, open_maybe_gzip, sparkbar, sparkline
+
+
+# Well-known INFO fields to prioritize, in display order.
+# Tuple: (field_name, human_label)
+_PRIORITY_FIELDS = [
+    ("AF", "AF"),
+    ("DP", "DP"),
+    ("AC", "AC"),
+    ("AN", "AN"),
+    ("MQ", "MQ"),
+    ("QD", "QD"),
+    # ClinVar
+    ("CLNSIG", "CLNSIG"),
+    ("CLNDN", "CLNDN"),
+    ("MC", "Consequence"),
+    ("ORIGIN", "Origin"),
+    # Functional
+    ("CSQ", "VEP"),
+    ("ANN", "SnpEff"),
+]
+_PRIORITY_NAMES = [f[0] for f in _PRIORITY_FIELDS]
+
+
+def _parse_info_header(line):
+    """Parse ##INFO=<ID=AF,Number=A,Type=Float,Description="...">
+
+    Returns (id, number, type, description) or None.
+    """
+    m = re.match(
+        r'##INFO=<ID=([^,]+),Number=([^,]+),Type=([^,]+),Description="([^"]*)"',
+        line,
+    )
+    if m:
+        return m.group(1), m.group(2), m.group(3), m.group(4)
+    return None
+
+
+def _parse_info_field(info_str):
+    """Parse an INFO column string into a dict of key→value.
+
+    Flags (no =) get value True. Multi-value fields stay as strings.
+    """
+    if info_str == ".":
+        return {}
+    result = {}
+    for part in info_str.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            result[k] = v
+        else:
+            result[part] = True
+    return result
 
 
 def _classify_variant(ref, alt):
@@ -44,12 +97,34 @@ def _collect_stats(path, is_compressed):
     # Per-sample genotype tracking (first 10k variants only)
     sample_gt_stats = None  # initialized after header is parsed
 
+    # INFO field tracking
+    info_defs = {}  # field_name → {"number": str, "type": str, "desc": str}
+    info_numeric = {}  # field_name → list of float values (first 10k variants)
+    info_string = {}  # field_name → Counter of values (first 10k variants)
+    info_flag = {}  # field_name → count (first 10k variants)
+
     with open_maybe_gzip(path, is_compressed) as f:
         for line in f:
             line = line.rstrip("\n\r")
 
             # Meta-information lines
             if line.startswith("##"):
+                if line.startswith("##INFO="):
+                    parsed = _parse_info_header(line)
+                    if parsed:
+                        fid, number, ftype, desc = parsed
+                        info_defs[fid] = {
+                            "number": number,
+                            "type": ftype,
+                            "desc": desc,
+                        }
+                        # Initialize collectors based on type
+                        if ftype in ("Integer", "Float"):
+                            info_numeric[fid] = []
+                        elif ftype == "Flag":
+                            info_flag[fid] = 0
+                        else:
+                            info_string[fid] = Counter()
                 continue
 
             # Header line
@@ -74,6 +149,7 @@ def _collect_stats(path, is_compressed):
             alt = fields[4]
             qual = fields[5]
             filt = fields[6]
+            info_str = fields[7]
 
             chr_counts[chrom] += 1
             vtype = _classify_variant(ref, alt)
@@ -93,6 +169,35 @@ def _collect_stats(path, is_compressed):
                     qual_values.append(float(qual))
                 except ValueError:
                     pass
+
+            # Parse INFO fields (first 10k variants)
+            if n_variants <= 10000 and info_str != ".":
+                info = _parse_info_field(info_str)
+                for k, v in info.items():
+                    if k in info_flag:
+                        info_flag[k] += 1
+                    elif k in info_numeric:
+                        # Take first value for multi-value fields (e.g., AF=0.1,0.2)
+                        try:
+                            val_str = v.split(",")[0] if isinstance(v, str) else str(v)
+                            info_numeric[k].append(float(val_str))
+                        except (ValueError, TypeError):
+                            pass
+                    elif k in info_string:
+                        # For string fields, count values (take first for multi)
+                        val = v.split(",")[0] if isinstance(v, str) else str(v)
+                        # Truncate very long values (e.g., VEP CSQ)
+                        if len(val) > 60:
+                            val = val[:57] + "..."
+                        info_string[k][val] += 1
+                    # Fields not in header but present in data — track as string
+                    elif isinstance(v, str) and k not in info_defs:
+                        info_string[k] = Counter()
+                        val = v.split(",")[0]
+                        if len(val) > 60:
+                            val = val[:57] + "..."
+                        info_string[k][val] += 1
+                        info_defs[k] = {"number": ".", "type": "String", "desc": ""}
 
             # Parse genotypes (first 10k variants, multi-sample only)
             if sample_gt_stats and n_variants <= 10000 and len(fields) > 9:
@@ -124,7 +229,39 @@ def _collect_stats(path, is_compressed):
         "transitions": transitions,
         "transversions": transversions,
         "sample_gt_stats": sample_gt_stats,
+        "info_defs": info_defs,
+        "info_numeric": info_numeric,
+        "info_string": info_string,
+        "info_flag": info_flag,
     }
+
+
+def _fmt_info_numeric(vals, info_type):
+    """Format a list of numeric INFO values with appropriate precision.
+
+    Uses integer formatting for Integer-type fields, float for Float-type.
+    """
+    vs = sorted(vals)
+    vmin, vmax = vs[0], vs[-1]
+    vmean = sum(vals) / len(vals)
+    vmedian = vs[len(vs) // 2]
+    spark = sparkline(vals)
+    spark_str = f"  {Style.CYAN}{spark}{Style.RESET}" if spark else ""
+
+    if vmin == vmax:
+        if info_type == "Integer":
+            return f"{fmt_int(int(vmin))} (all equal)"
+        return f"{fmt_float(vmin)} (all equal)"
+
+    if info_type == "Integer":
+        return (
+            f"min {fmt_int(int(vmin))}  median {fmt_int(int(vmedian))}  "
+            f"mean {fmt_int(int(vmean))}  max {fmt_int(int(vmax))}{spark_str}"
+        )
+    return (
+        f"min {fmt_float(vmin)}  median {fmt_float(vmedian)}  "
+        f"mean {fmt_float(vmean)}  max {fmt_float(vmax)}{spark_str}"
+    )
 
 
 def peek_vcf(path, is_compressed, opts):
@@ -143,8 +280,10 @@ def peek_vcf(path, is_compressed, opts):
     sample_note = f", {fmt_int(n_samples)} sample{'s' if n_samples != 1 else ''}" if n_samples else ""
     filename = os.path.basename(path)
 
-    header_line(filename, f"{fmt_int(n_variants)} variant{'s' if n_variants != 1 else ''}", f"VCF{sample_note}")
+    header_line(filename, f"{fmt_int(n_variants)} variant{'s' if n_variants != 1 else ''}", f"VCF{sample_note}", size=opts.get("file_size"))
     separator()
+
+    ex = opts.get("explain", False)
 
     # Variant types
     type_order = ["SNP", "Insertion", "Deletion", "Multi-allelic", "Complex"]
@@ -160,6 +299,11 @@ def peek_vcf(path, is_compressed, opts):
             type_parts.append(f"{fmt_int(count)} {label}")
     if type_parts:
         section("Variants", ", ".join(type_parts))
+        if ex:
+            explain([
+                "SNP = single nucleotide change (e.g. A>G). Insertion/deletion = bases added/removed.",
+                "Multi-allelic = position with multiple alternate alleles.",
+            ])
 
     # Ts/Tv ratio (key QC metric — belongs in default)
     ts = stats["transitions"]
@@ -167,6 +311,12 @@ def peek_vcf(path, is_compressed, opts):
     if ts or tv:
         ratio = f"{ts / tv:.2f}" if tv > 0 else "inf"
         section("Ts/Tv", ratio)
+        if ex:
+            explain([
+                "Transition/transversion ratio. Transitions (A<>G, C<>T) are chemically",
+                "favored over transversions (all other changes). Whole-genome ~2.0, exome ~2.8.",
+                "A low ratio can indicate sequencing artifacts or contamination.",
+            ])
 
     # FILTER stats
     pass_count = filter_counts.pop("PASS", 0)
@@ -182,6 +332,8 @@ def peek_vcf(path, is_compressed, opts):
                 names_str = ", ".join(filter_names[:3]) + ", ..."
             filt_str += f", {fmt_int(filtered_count)} filtered ({names_str})"
         section("FILTER", filt_str)
+        if ex:
+            explain("PASS = variant passed all quality filters. Filtered variants failed one or more checks.")
 
     # QUAL stats
     if qual_values:
@@ -196,6 +348,125 @@ def peek_vcf(path, is_compressed, opts):
         if spark:
             qual_str += f"  {Style.CYAN}{spark}{Style.RESET}"
         section("QUAL", qual_str)
+        if ex:
+            explain("Phred-scaled confidence that the variant exists. Higher = more confident. Q30 = 1 in 1,000 error rate.")
+
+    # ── INFO field summaries ────────────────────────────────────────────
+    info_defs = stats["info_defs"]
+    info_numeric = stats["info_numeric"]
+    info_string = stats["info_string"]
+    info_flag = stats["info_flag"]
+
+    if info_defs:
+        n_info = len(info_defs)
+        # Build display list: prioritized fields first, then auto-detected
+        display_fields = []  # list of (name, summary_string)
+        seen = set()
+        max_display = 6
+
+        # Pass 1: priority fields that have data
+        for fname, flabel in _PRIORITY_FIELDS:
+            if len(display_fields) >= max_display:
+                break
+            if fname in info_numeric and info_numeric[fname]:
+                vals = info_numeric[fname]
+                itype = info_defs.get(fname, {}).get("type", "Float")
+                display_fields.append((flabel, _fmt_info_numeric(vals, itype)))
+                seen.add(fname)
+            elif fname in info_string and info_string[fname]:
+                counts = info_string[fname]
+                top = counts.most_common(5)
+                parts = [f"{v} ({fmt_int(c)})" for v, c in top]
+                n_unique = len(counts)
+                summary = ", ".join(parts)
+                if n_unique > 5:
+                    summary += f", ... ({fmt_int(n_unique)} unique)"
+                display_fields.append((flabel, summary))
+                seen.add(fname)
+            elif fname in info_flag and info_flag[fname] > 0:
+                count = info_flag[fname]
+                n_sampled = min(n_variants, 10000)
+                pct = count / n_sampled * 100 if n_sampled > 0 else 0
+                display_fields.append((flabel, f"{fmt_int(count)} ({pct:.1f}%)"))
+                seen.add(fname)
+
+        # Pass 2: auto-detect interesting non-priority fields
+        # Score each field by "interestingness"
+        auto_candidates = []
+        for fname in info_numeric:
+            if fname in seen or not info_numeric[fname]:
+                continue
+            vals = info_numeric[fname]
+            if len(vals) < 10:
+                continue
+            vs = sorted(vals)
+            # Skip if all same value (boring)
+            if vs[0] == vs[-1]:
+                continue
+            auto_candidates.append(("numeric", fname, len(vals)))
+
+        for fname in info_string:
+            if fname in seen or not info_string[fname]:
+                continue
+            counts = info_string[fname]
+            n_unique = len(counts)
+            total = sum(counts.values())
+            if total < 10:
+                continue
+            # Skip if single value or too many unique (likely IDs)
+            if n_unique == 1:
+                continue
+            if n_unique > 100:
+                continue
+            auto_candidates.append(("string", fname, total))
+
+        for fname in info_flag:
+            if fname in seen or info_flag[fname] == 0:
+                continue
+            auto_candidates.append(("flag", fname, info_flag[fname]))
+
+        # Sort auto candidates by data count (most populated first)
+        auto_candidates.sort(key=lambda x: -x[2])
+
+        for kind, fname, _ in auto_candidates:
+            if len(display_fields) >= max_display:
+                break
+            if kind == "numeric":
+                vals = info_numeric[fname]
+                itype = info_defs.get(fname, {}).get("type", "Float")
+                display_fields.append((fname, _fmt_info_numeric(vals, itype)))
+            elif kind == "string":
+                counts = info_string[fname]
+                top = counts.most_common(5)
+                parts = [f"{v} ({fmt_int(c)})" for v, c in top]
+                n_unique = len(counts)
+                summary = ", ".join(parts)
+                if n_unique > 5:
+                    summary += f", ... ({fmt_int(n_unique)} unique)"
+                display_fields.append((fname, summary))
+            elif kind == "flag":
+                count = info_flag[fname]
+                n_sampled = min(n_variants, 10000)
+                pct = count / n_sampled * 100 if n_sampled > 0 else 0
+                display_fields.append((fname, f"{fmt_int(count)} ({pct:.1f}%)"))
+
+        # Display
+        if display_fields:
+            n_hidden = n_info - len(display_fields)
+            info_header = f"{n_info} fields"
+            if n_hidden > 0:
+                info_header += f" (showing {len(display_fields)})"
+            section("INFO", info_header)
+
+            # Align field names
+            max_name = max(len(f[0]) for f in display_fields)
+            for fname, summary in display_fields:
+                print(
+                    f"   {Style.GREEN}{fname:<{max_name}}{Style.RESET}"
+                    f"  {summary}"
+                )
+        elif n_info > 0:
+            section("INFO", f"{n_info} fields defined")
 
     # Chromosome distribution
     n_chroms = len(chr_counts)
@@ -249,13 +520,23 @@ def peek_vcf(path, is_compressed, opts):
                 rate = sg["called"] / total * 100 if total > 0 else 0
                 hh = f"{sg['het'] / sg['hom_alt']:.1f}" if sg["hom_alt"] > 0 else "n/a"
                 section(sname, f"{rate:.1f}% genotyped, {fmt_int(sg['het'])} het, {fmt_int(sg['hom_alt'])} hom-alt (het/hom {hh})")
+            if ex:
+                explain([
+                    "Genotyped = % of sites where this sample has a called genotype (not missing).",
+                    "Het = heterozygous (one copy of each allele). Hom-alt = homozygous alternate (two copies).",
+                    "Het/hom ratio: typically ~1.5-2.0 for human WGS.",
+                ])
         else:
             if gt_rates:
                 mean_rate = sum(gt_rates) / len(gt_rates)
                 section("Genotype rate", f"mean {mean_rate:.1f}% across {n_samples} samples")
+                if ex:
+                    explain("Fraction of variant sites with a called genotype. Low rates suggest poor coverage or data quality.")
             if het_hom_ratios:
                 mean_hh = sum(het_hom_ratios) / len(het_hom_ratios)
                 section("Het/Hom ratio", f"mean {mean_hh:.2f} across {len(het_hom_ratios)} samples")
+                if ex:
+                    explain("Heterozygous to homozygous-alt ratio. Typically ~1.5-2.0 for human WGS.")
 
     # ── QC warnings ──────────────────────────────────────────────────
     warns = []

@@ -12,6 +12,7 @@ except ImportError:
 from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -102,8 +103,11 @@ def peek_bigwig(path, is_compressed, opts):
         os.path.basename(path),
         f"{n_chroms} chromosomes, {fmt_int(total_bp)} bp",
         file_type,
+        size=opts.get("file_size"),
     )
     separator()
+
+    ex = opts.get("explain", False)
 
     # Signal range
     if global_min is not None and global_max is not None:
@@ -111,6 +115,11 @@ def peek_bigwig(path, is_compressed, opts):
         if global_mean is not None:
             signal_parts.append(f"mean {fmt_float(global_mean)}")
         section("Signal", "  ".join(signal_parts))
+        if ex:
+            explain([
+                "BigWig stores continuous signal across the genome (e.g., ChIP-seq coverage, ATAC-seq, conservation scores).",
+                "Signal values represent the measurement at each position. Units depend on the experiment.",
+            ])
 
     # Estimated intervals
     if total_intervals > 0:

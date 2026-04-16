@@ -141,6 +141,7 @@ def peek_excel(path, is_compressed, opts):
         os.path.basename(path),
         f"{fmt_int(actual_data_rows)} x {n_cols}",
         f"Excel, {sheet_note}",
+        size=opts.get("file_size"),
     )
     separator()
 

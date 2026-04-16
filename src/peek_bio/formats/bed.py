@@ -6,6 +6,7 @@ from collections import Counter
 from peek_bio.detect import FormatType, format_label
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -160,8 +161,11 @@ def peek_bed(path, is_compressed, opts):
         os.path.basename(path),
         f"{fmt_int(n_peaks)} {count_word}",
         fmt_label,
+        size=opts.get("file_size"),
     )
     separator()
+
+    ex = opts.get("explain", False)
 
     # Width stats
     if widths:
@@ -183,14 +187,25 @@ def peek_bed(path, is_compressed, opts):
                 f"{spark_str}",
             )
 
+    if ex and widths:
+        explain("Width = end - start for each interval. Typical ChIP-seq peaks are 200-1,000 bp.")
+
     # Score stats (suppress if all values are identical — means scores weren't set)
-    _stat_line("Score", scores, precision=0)
+    if _stat_line("Score", scores, precision=0):
+        if ex:
+            explain("BED score column (0-1000). Often encodes peak strength or enrichment level.")
 
     # narrowPeak / broadPeak signal stats
     if fmt_type in (FormatType.NARROWPEAK, FormatType.BROADPEAK):
-        _stat_line("Signal", signal_values, precision=2)
-        _stat_line("-log₁₀(p)", p_values, precision=2)
-        _stat_line("-log₁₀(q)", q_values, precision=2)
+        if _stat_line("Signal", signal_values, precision=2):
+            if ex:
+                explain("Fold-change enrichment over background at the peak summit.")
+        if _stat_line("-log₁₀(p)", p_values, precision=2):
+            if ex:
+                explain("-log10(p-value). Higher = more significant. A value of 10 means p = 0.0000000001.")
+        if _stat_line("-log₁₀(q)", q_values, precision=2):
+            if ex:
+                explain("-log10(q-value). Like p-value but corrected for multiple testing (FDR). More conservative.")
 
     # bedGraph value stats
     if fmt_type == FormatType.BEDGRAPH:

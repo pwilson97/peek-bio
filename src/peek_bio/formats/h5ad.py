@@ -1,6 +1,7 @@
 """H5AD (anndata) file preview."""
 
 import os
+import warnings
 
 try:
     import anndata
@@ -12,6 +13,7 @@ except ImportError:
 from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -30,7 +32,9 @@ def peek_h5ad(path, is_compressed, opts):
         warning("anndata not installed. Run: pip install peek-bio[h5ad]")
         return
 
-    adata = anndata.read_h5ad(path, backed="r")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        adata = anndata.read_h5ad(path, backed="r")
 
     n_obs, n_var = adata.shape
 
@@ -46,8 +50,16 @@ def peek_h5ad(path, is_compressed, opts):
         os.path.basename(path),
         f"{fmt_int(n_obs)} obs x {fmt_int(n_var)} var",
         "H5AD / anndata",
+        size=opts.get("file_size"),
     )
     separator()
+
+    ex = opts.get("explain", False)
+    if ex:
+        explain([
+            "H5AD is the standard single-cell data format (AnnData). obs = cells/observations, var = genes/features.",
+            "The main matrix (X) stores expression values, with metadata attached to rows (obs) and columns (var).",
+        ])
 
     # obs columns
     if obs_cols:
@@ -67,6 +79,11 @@ def peek_h5ad(path, is_compressed, opts):
     if layers:
         section("Layers", f"({len(layers)})  {', '.join(layers)}")
 
+    if ex and obs_cols:
+        explain("obs columns = per-cell metadata (e.g., cell type, batch, n_genes, percent_mito).")
+    if ex and var_cols:
+        explain("var columns = per-gene metadata (e.g., highly_variable, mean expression).")
+
     # obsm
     if obsm_keys:
         parts = []
@@ -77,6 +94,8 @@ def peek_h5ad(path, is_compressed, opts):
             except (AttributeError, IndexError):
                 parts.append(k)
         section("obsm", f"({len(obsm_keys)})  {', '.join(parts)}")
+        if ex:
+            explain("obsm = embeddings and dimensionality reductions (e.g., X_pca, X_umap). The 'd' is the number of dimensions.")
 
     # obsp
     if obsp_keys:

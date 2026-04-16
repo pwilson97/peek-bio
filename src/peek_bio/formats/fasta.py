@@ -5,6 +5,7 @@ import os
 from peek_bio.detect import FormatType
 from peek_bio.display import (
     Style,
+    explain,
     header_line,
     qc_warn,
     section,
@@ -84,8 +85,11 @@ def peek_fasta(path, is_compressed, opts):
         os.path.basename(path),
         f"{fmt_int(n_seqs)} {seq_word}, {_fmt_bp(total_bp)}",
         "FASTA",
+        size=opts.get("file_size"),
     )
     separator()
+
+    ex = opts.get("explain", False)
 
     # Length stats — simplified when uniform or single sequence
     all_same_len = lengths_sorted[0] == lengths_sorted[-1]
@@ -114,16 +118,25 @@ def peek_fasta(path, is_compressed, opts):
     # N50 (only meaningful with multiple sequences of varying length)
     if n_seqs > 1 and not all_same_len:
         section("N50", fmt_int(n50))
+        if ex:
+            explain([
+                "N50 = the length where 50% of all bases are in sequences this long or longer.",
+                "Higher N50 = more contiguous assembly. Think of it as the 'typical large contig size'.",
+            ])
 
     # GC content (nucleotide only)
     if not is_protein and total_bp > 0:
         gc_pct = gc_count / total_bp * 100
         section("GC content", f"{gc_pct:.1f}%")
+        if ex:
+            explain("Percentage of G+C bases. Human ~40%, E. coli ~51%. Helps identify the organism or detect contamination.")
 
     # N content (only for nucleotide sequences with non-zero N count)
     if n_count > 0 and not is_protein:
         pct = n_count / total_bp * 100
         section("N bases", f"{fmt_int(n_count)} ({pct:.1f}%)")
+        if ex:
+            explain("N = unknown base. Common in genome assemblies where the sequence couldn't be determined (gaps).")
 
     # ── QC warnings ──────────────────────────────────────────────────
     warns = []

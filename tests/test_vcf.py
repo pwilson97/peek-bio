@@ -238,6 +238,124 @@ class TestMultisampleVcfDisplay:
         assert has_qc_warning(self.output, "Low genotype rate")
 
 
+class TestVcfInfoStats:
+    """test_info.vcf: 8 variants with INFO fields AF, DP, AC, AN, DB, CLNSIG.
+
+    AF values: 0.05, 0.10, 0.50, 0.01, 0.25, 0.80, 0.02, 0.15
+      sorted: [0.01, 0.02, 0.05, 0.10, 0.15, 0.25, 0.50, 0.80]
+      min=0.01, median=0.15 (idx 4), mean=0.235, max=0.80
+
+    DP values: 100, 80, 150, 200, 50, 120, 90, 110
+      sorted: [50, 80, 90, 100, 110, 120, 150, 200]
+      min=50, median=110 (idx 4), mean=112, max=200
+
+    AC values: 10, 20, 100, 2, 50, 160, 4, 30
+      sorted: [2, 4, 10, 20, 30, 50, 100, 160]
+      min=2, median=30 (idx 4), mean=47, max=160
+
+    AN: all 200 (all equal)
+
+    DB flag: present on 5 of 8 variants (62.5%)
+
+    CLNSIG: Benign (4), Pathogenic (3), Uncertain_significance (1)
+    """
+
+    def setup_method(self):
+        self.stats = _collect_stats(fixture_path("test_info.vcf"), False)
+
+    def test_info_defs_count(self):
+        assert len(self.stats["info_defs"]) == 6
+
+    def test_info_defs_af_type(self):
+        assert self.stats["info_defs"]["AF"]["type"] == "Float"
+
+    def test_info_defs_dp_type(self):
+        assert self.stats["info_defs"]["DP"]["type"] == "Integer"
+
+    def test_info_defs_db_type(self):
+        assert self.stats["info_defs"]["DB"]["type"] == "Flag"
+
+    def test_info_defs_clnsig_type(self):
+        assert self.stats["info_defs"]["CLNSIG"]["type"] == "String"
+
+    def test_af_values(self):
+        af = sorted(self.stats["info_numeric"]["AF"])
+        assert len(af) == 8
+        assert abs(af[0] - 0.01) < 0.001
+        assert abs(af[-1] - 0.80) < 0.001
+
+    def test_dp_values(self):
+        dp = sorted(self.stats["info_numeric"]["DP"])
+        assert len(dp) == 8
+        assert dp[0] == 50
+        assert dp[-1] == 200
+
+    def test_ac_values(self):
+        ac = sorted(self.stats["info_numeric"]["AC"])
+        assert ac[0] == 2
+        assert ac[-1] == 160
+
+    def test_an_all_equal(self):
+        an = self.stats["info_numeric"]["AN"]
+        assert all(v == 200 for v in an)
+
+    def test_db_flag_count(self):
+        assert self.stats["info_flag"]["DB"] == 5
+
+    def test_clnsig_counts(self):
+        clnsig = self.stats["info_string"]["CLNSIG"]
+        assert clnsig["Benign"] == 4
+        assert clnsig["Pathogenic"] == 3
+        assert clnsig["Uncertain_significance"] == 1
+
+
+class TestVcfInfoDisplay:
+    """test_info.vcf display: INFO section with 6 fields."""
+
+    def setup_method(self):
+        self.output = run_handler(peek_vcf, fixture_path("test_info.vcf"))
+
+    def test_info_section_exists(self):
+        info_line = extract_section(self.output, "INFO")
+        assert info_line is not None
+        assert "6 fields" in info_line
+
+    def test_af_displayed(self):
+        assert "AF" in self.output
+        assert "0.01" in self.output
+        assert "0.80" in self.output
+
+    def test_dp_displayed_as_integer(self):
+        # DP is Integer type — should show "50" not "50.00"
+        assert "min 50" in self.output
+        assert "max 200" in self.output
+
+    def test_an_all_equal(self):
+        assert "200 (all equal)" in self.output
+
+    def test_clnsig_displayed(self):
+        assert "Benign (4)" in self.output
+        assert "Pathogenic (3)" in self.output
+
+    def test_db_flag_displayed(self):
+        assert "62.5%" in self.output
+
+
+class TestVcfNoInfoFields:
+    """test_simple.vcf has no INFO definitions and all INFO columns are '.'."""
+
+    def setup_method(self):
+        self.stats = _collect_stats(fixture_path("test_simple.vcf"), False)
+        self.output = run_handler(peek_vcf, fixture_path("test_simple.vcf"))
+
+    def test_no_info_defs(self):
+        assert len(self.stats["info_defs"]) == 0
+
+    def test_no_info_section_in_output(self):
+        info_line = extract_section(self.output, "INFO")
+        assert info_line is None
+
+
 class TestSimpleVcfNoSamples:
     """test_simple.vcf has no sample columns, so no per-sample stats."""
 

@@ -1,0 +1,19 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Total Depth">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles">
+##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP membership">
+##INFO=<ID=CLNSIG,Number=.,Type=String,Description="Clinical significance">
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chr2,length=242193529>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	100	rs1	A	G	30	PASS	AF=0.05;DP=100;AC=10;AN=200;DB;CLNSIG=Benign
+chr1	200	rs2	C	T	25	PASS	AF=0.10;DP=80;AC=20;AN=200;DB;CLNSIG=Pathogenic
+chr1	300	.	G	A	40	PASS	AF=0.50;DP=150;AC=100;AN=200;CLNSIG=Benign
+chr1	400	rs4	T	C	35	PASS	AF=0.01;DP=200;AC=2;AN=200;DB;CLNSIG=Pathogenic
+chr1	500	.	A	T	20	PASS	AF=0.25;DP=50;AC=50;AN=200;CLNSIG=Uncertain_significance
+chr2	100	rs6	A	C	30	PASS	AF=0.80;DP=120;AC=160;AN=200;DB;CLNSIG=Benign
+chr2	200	.	AA	A	15	PASS	AF=0.02;DP=90;AC=4;AN=200;CLNSIG=Pathogenic
+chr2	300	rs8	A	AG	22	PASS	AF=0.15;DP=110;AC=30;AN=200;DB;CLNSIG=Benign

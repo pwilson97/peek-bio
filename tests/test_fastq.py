@@ -52,8 +52,10 @@ test_lowqual.fq contains 4 reads, each 8 bp:
 """
 
 import re
+import io
+import sys
 from conftest import extract_header, extract_section, fixture_path, has_qc_warning, run_handler
-from peek_bio.formats.fastq import peek_fastq
+from peek_bio.formats.fastq import peek_fastq, _collect_fastq_stats, compare_fastq
 
 
 class TestFastq4Reads:
@@ -214,3 +216,132 @@ class TestFastqEmpty:
 
     def test_no_crash(self):
         assert True
+
+
+class TestCollectFastqStats:
+    """Test _collect_fastq_stats returns correct stats dict."""
+
+    def setup_method(self):
+        self.stats = _collect_fastq_stats(fixture_path("test_4reads.fq"), False)
+
+    def test_n_reads(self):
+        assert self.stats["n_reads"] == 4
+
+    def test_total_bp(self):
+        assert self.stats["total_bp"] == 32
+
+    def test_all_same_len(self):
+        assert self.stats["all_same_len"] is True
+
+    def test_len_min_max(self):
+        assert self.stats["len_min"] == 8
+        assert self.stats["len_max"] == 8
+
+    def test_gc_pct(self):
+        assert abs(self.stats["gc_pct"] - 62.5) < 0.1
+
+    def test_encoding(self):
+        assert self.stats["encoding_name"] == "Phred+64"
+
+    def test_empty_returns_zero(self):
+        stats = _collect_fastq_stats(fixture_path("empty.fq"), False)
+        assert stats["n_reads"] == 0
+
+
+class TestCollectFastqStatsVarLen:
+    """Test _collect_fastq_stats with variable length reads."""
+
+    def setup_method(self):
+        self.stats = _collect_fastq_stats(fixture_path("test_varlen.fq"), False)
+
+    def test_not_all_same_len(self):
+        assert self.stats["all_same_len"] is False
+
+    def test_len_range(self):
+        assert self.stats["len_min"] == 4
+        assert self.stats["len_max"] == 16
+
+    def test_gc_50(self):
+        assert abs(self.stats["gc_pct"] - 50.0) < 0.1
+
+
+class TestCompareFastq:
+    """Test compare_fastq output for two files."""
+
+    def setup_method(self):
+        buf = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            compare_fastq(
+                [fixture_path("test_4reads.fq"), fixture_path("test_varlen.fq")],
+                [False, False],
+            )
+        finally:
+            sys.stdout = old_stdout
+        self.output = buf.getvalue()
+
+    def test_header(self):
+        assert "Paired FASTQ Comparison" in self.output
+
+    def test_both_filenames(self):
+        assert "test_4reads.fq" in self.output
+        assert "test_varlen.fq" in self.output
+
+    def test_read_counts_shown(self):
+        assert "4" in self.output
+
+    def test_gc_shown(self):
+        assert "62.5%" in self.output
+        assert "50.0%" in self.output
+
+    def test_encoding_shown(self):
+        assert "Phred+64" in self.output
+
+    def test_quality_shown(self):
+        assert "Q5.2" in self.output
+        assert "Q9.0" in self.output
+
+
+class TestCompareFastqMatchingReads:
+    """Test compare_fastq with two identical files shows match indicators."""
+
+    def setup_method(self):
+        buf = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            compare_fastq(
+                [fixture_path("test_4reads.fq"), fixture_path("test_4reads.fq")],
+                [False, False],
+            )
+        finally:
+            sys.stdout = old_stdout
+        self.output = buf.getvalue()
+
+    def test_read_count_match(self):
+        # Same file, read counts should match (green check)
+        assert "\u2713" in self.output
+
+    def test_no_mismatch_warning(self):
+        assert "Read count mismatch" not in self.output
+
+
+class TestCompareFastqMismatchedReads:
+    """Test compare_fastq with different read counts triggers warning."""
+
+    def setup_method(self):
+        buf = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            compare_fastq(
+                [fixture_path("test_4reads.fq"), fixture_path("test_adapter.fq")],
+                [False, False],
+            )
+        finally:
+            sys.stdout = old_stdout
+        self.output = buf.getvalue()
+
+    def test_mismatch_warning(self):
+        assert "Read count mismatch" in self.output
