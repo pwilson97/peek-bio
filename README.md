@@ -3,6 +3,10 @@
 Instant file previews for genomics data. One command, any format.
 
 ```
+# via bioconda (recommended)
+conda install -c bioconda peek-bio
+
+# or via pip
 pip install peek-bio
 ```
 
