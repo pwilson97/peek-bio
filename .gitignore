@@ -13,3 +13,15 @@ build/
 *~
 .venv/
 venv/
+
+# Local bioconda recipe fork
+recipes/
+
+# Session working notes (not for repo)
+SESSION_NOTES.md
+
+# Local figure working files (kept on disk, not for repo)
+paper/figure1_raw.pptx
+paper/paper_v1_pre_humanizer.md
+paper/figures/demo_bam_v1.png
+paper/figures/render_demo_bam_v1.py

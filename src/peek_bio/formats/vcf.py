@@ -94,6 +94,10 @@ def _collect_stats(path, is_compressed):
     qual_values = []
     transitions = 0
     transversions = 0
+    n_af_sum_invalid = 0  # multiallelic sites where AF values sum > 1
+    n_af_sum_checked = 0
+    n_invalid_gt = 0  # genotypes with allele index outside ALT range
+    n_gt_checked = 0
     # Per-sample genotype tracking (first 10k variants only)
     sample_gt_stats = None  # initialized after header is parsed
 
@@ -199,6 +203,27 @@ def _collect_stats(path, is_compressed):
                         info_string[k][val] += 1
                         info_defs[k] = {"number": ".", "type": "String", "desc": ""}
 
+            # AF sum check at multiallelic sites (first 10k variants)
+            if n_variants <= 10000 and "," in alt and info_str != ".":
+                af_str = None
+                for part in info_str.split(";"):
+                    if part.startswith("AF="):
+                        af_str = part[3:]
+                        break
+                if af_str is not None:
+                    try:
+                        afs = [float(x) for x in af_str.split(",")]
+                        if all(0 <= a <= 1 for a in afs):
+                            n_af_sum_checked += 1
+                            if sum(afs) > 1.05:
+                                n_af_sum_invalid += 1
+                    except ValueError:
+                        pass
+
+            # GT plausibility: every allele index in GT must reference an
+            # existing ALT (or be 0 for ref, or "." for missing).
+            n_alts = alt.count(",") + 1 if alt != "." else 0
+
             # Parse genotypes (first 10k variants, multi-sample only)
             if sample_gt_stats and n_variants <= 10000 and len(fields) > 9:
                 fmt_fields = fields[8].split(":")
@@ -213,6 +238,16 @@ def _collect_stats(path, is_compressed):
                             else:
                                 sample_gt_stats[sname]["called"] += 1
                                 alleles = gt.split("/")
+                                # Validate allele indices vs declared ALTs
+                                for a in alleles:
+                                    if a == "." or a == "":
+                                        continue
+                                    n_gt_checked += 1
+                                    try:
+                                        if int(a) > n_alts:
+                                            n_invalid_gt += 1
+                                    except ValueError:
+                                        n_invalid_gt += 1
                                 if len(alleles) == 2:
                                     if alleles[0] != alleles[1]:
                                         sample_gt_stats[sname]["het"] += 1
@@ -233,6 +268,10 @@ def _collect_stats(path, is_compressed):
         "info_numeric": info_numeric,
         "info_string": info_string,
         "info_flag": info_flag,
+        "n_af_sum_invalid": n_af_sum_invalid,
+        "n_af_sum_checked": n_af_sum_checked,
+        "n_invalid_gt": n_invalid_gt,
+        "n_gt_checked": n_gt_checked,
     }
 
 
@@ -570,6 +609,27 @@ def peek_vcf(path, is_compressed, opts):
         multi_pct = multi / n_variants * 100
         if multi_pct > 20:
             warns.append(f"{multi_pct:.0f}% multiallelic sites — consider splitting before analysis")
+
+    # AF sum check at multiallelic sites — sum should be ≤1
+    n_af_invalid = stats.get("n_af_sum_invalid", 0)
+    n_af_checked = stats.get("n_af_sum_checked", 0)
+    if n_af_invalid > 0 and n_af_checked > 5:
+        warns.append(
+            f"AF values sum > 1 at {n_af_invalid} multiallelic site"
+            f"{'s' if n_af_invalid != 1 else ''} (of {n_af_checked} checked) — "
+            f"possible inconsistent allele frequencies"
+        )
+
+    # Invalid genotype indices (allele index out of ALT range)
+    n_inv_gt = stats.get("n_invalid_gt", 0)
+    n_gt_total = stats.get("n_gt_checked", 0)
+    if n_inv_gt > 0 and n_gt_total > 100:
+        pct = n_inv_gt / n_gt_total * 100
+        warns.append(
+            f"{n_inv_gt} genotype{'s' if n_inv_gt != 1 else ''} reference an "
+            f"allele index outside the declared ALT range ({pct:.2f}%) — "
+            f"possible truncation or version mismatch"
+        )
 
     if warns:
         print()

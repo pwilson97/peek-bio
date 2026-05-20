@@ -74,6 +74,8 @@ def peek_bed(path, is_compressed, opts):
     prev_start = -1
     is_sorted = True
     ncols_seen = 0
+    n_neg_coords = 0
+    n_huge_coords = 0
 
     with open_maybe_gzip(path, is_compressed) as f:
         for line in f:
@@ -96,6 +98,13 @@ def peek_bed(path, is_compressed, opts):
             ncols_seen = max(ncols_seen, len(cols))
             widths.append(end - start)
             chr_counts[chrom] += 1
+
+            # Negative coordinates flag
+            if start < 0 or end < 0:
+                n_neg_coords += 1
+            # Suspicious coordinates (likely off-by-one or wrong genome)
+            if start > 300_000_000 or end > 300_000_000:
+                n_huge_coords += 1
 
             # Check sorted
             if is_sorted:
@@ -267,6 +276,22 @@ def peek_bed(path, is_compressed, opts):
 
     # ── QC warnings ──────────────────────────────────────────────────
     warns = []
+
+    # Negative coordinates
+    if n_neg_coords > 0:
+        warns.append(
+            f"{fmt_int(n_neg_coords)} interval{'s' if n_neg_coords != 1 else ''} "
+            f"with negative coordinate{'s' if n_neg_coords != 1 else ''}"
+        )
+    # Suspicious huge coordinates (likely wrong genome or off-by-one)
+    if n_huge_coords > 0:
+        warns.append(
+            f"{fmt_int(n_huge_coords)} interval{'s' if n_huge_coords != 1 else ''} "
+            f"with coordinates > 300 Mb (possible wrong genome or off-by-one error)"
+        )
+    # Unsorted file
+    if not is_sorted and n_peaks > 100:
+        warns.append("File is not sorted by chromosome and position — may break downstream tools that expect sorted input")
 
     # Zero-width intervals
     if widths:

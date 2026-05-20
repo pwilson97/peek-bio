@@ -1,7 +1,10 @@
 """CLI entry point for peek."""
 
 import argparse
+import io
+import json
 import os
+import re
 import sys
 from collections import Counter
 
@@ -380,6 +383,59 @@ def _peek_url(url, opts):
             pass
 
 
+_ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+
+
+def _capture_handler(handler, path, is_compressed, opts):
+    """Run a handler with stdout captured. Return (warnings, header_line, format_label).
+
+    `warnings` is a list of strings (the QC warnings emitted by the handler,
+    with the leading ⚠ symbol stripped).
+    `header_line` is the first non-empty line of the captured output (the
+    file header line peek normally prints first).
+    """
+    buf = io.StringIO()
+    old_stdout = sys.stdout
+    sys.stdout = buf
+    try:
+        handler(path, is_compressed, opts)
+    finally:
+        sys.stdout = old_stdout
+
+    raw = _ANSI_RE.sub("", buf.getvalue())
+    lines = raw.splitlines()
+    warnings = []
+    header = None
+    for line in lines:
+        stripped = line.strip()
+        if header is None and stripped and not stripped.startswith("─"):
+            header = stripped
+        if "⚠" in stripped:
+            warnings.append(stripped.lstrip("⚠ ").strip())
+    return warnings, header
+
+
+def _emit_check(path, warnings):
+    """Emit `peek --check` output: warnings only, scoped per file."""
+    if warnings:
+        print(f"{Style.BOLD}{path}{Style.RESET}")
+        for w in warnings:
+            print(f"  {Style.YELLOW}⚠{Style.RESET} {w}")
+
+
+def _emit_json(path, warnings, header, fmt, file_size):
+    """Emit a single JSON document for `peek --json` mode."""
+    result = {
+        "file": path,
+        "format": format_label(fmt) if fmt is not None else None,
+        "size": file_size,
+        "header": header,
+        "warnings": warnings,
+        "n_warnings": len(warnings),
+    }
+    print(json.dumps(result, indent=2))
+
+
 def _peek_one(path, opts):
     """Preview a single file."""
     if not os.path.exists(path):
@@ -429,6 +485,20 @@ def _peek_one(path, opts):
     except OSError:
         pass
 
+    # Audit modes: --check (warnings only) or --json (structured output).
+    if opts.get("check") or opts.get("json"):
+        try:
+            warnings, header = _capture_handler(handler, path, is_compressed, opts)
+        except Exception as exc:
+            error(f"failed to read {path}: {exc}")
+            return False
+        if opts.get("json"):
+            _emit_json(path, warnings, header, fmt, opts.get("file_size"))
+        else:
+            _emit_check(path, warnings)
+        # Return False on any warnings so the caller can set non-zero exit.
+        return len(warnings) == 0
+
     try:
         handler(path, is_compressed, opts)
     except Exception as exc:
@@ -471,6 +541,16 @@ def main(argv=None):
         help="scan directories recursively",
     )
     parser.add_argument(
+        "--check",
+        action="store_true",
+        help="audit mode: print only QC warnings (exit non-zero if any)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="output a JSON document with format, header, warnings, and counts",
+    )
+    parser.add_argument(
         "--formats",
         action="store_true",
         help="list supported file formats",
@@ -494,10 +574,17 @@ def main(argv=None):
         parser.print_help()
         sys.exit(1)
 
+    # In audit modes (--check / --json), strip color and force non-color
+    # output so captured stdout is grep/jq-friendly.
+    if args.check or args.json:
+        set_color(False)
+
     opts = {
         "head": args.head,
         "explain": args.explain,
         "recursive": args.recursive,
+        "check": args.check,
+        "json": args.json,
     }
     success = True
 

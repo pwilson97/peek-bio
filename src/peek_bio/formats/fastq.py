@@ -11,6 +11,7 @@ from peek_bio.display import (
     section,
     separator,
 )
+from peek_bio.analysis import detect_read_length_anomaly
 from peek_bio.formats import register
 from peek_bio.utils import fmt_int, open_maybe_gzip, sparkline
 
@@ -196,6 +197,21 @@ def _fastq_warnings(stats):
 
     if adapter_pct > 5:
         warns.append(f"Adapter contamination detected ({adapter_pct:.1f}%). Consider trimming with fastp or Trim Galore.")
+
+    # Read length distribution shape — flag bimodal / multimodal
+    if not stats["all_same_len"] and stats["lengths"]:
+        anomaly = detect_read_length_anomaly(stats["lengths"])
+        if anomaly is not None:
+            if anomaly["shape"] == "bimodal":
+                warns.append(
+                    "Read length distribution is bimodal. Possible adapter "
+                    "trimming artifact or mixed library."
+                )
+            elif anomaly["shape"] == "irregular":
+                warns.append(
+                    f"Read length distribution has {anomaly['n_modes']} modes "
+                    "(irregular). Possible preprocessing inconsistency."
+                )
 
     return warns
 

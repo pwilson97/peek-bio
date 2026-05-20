@@ -228,6 +228,9 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
     n_counted = 0  # total reads iterated (may exceed max_sample for unindexed)
     n_mapped_sample = 0
     n_unmapped_sample = 0
+    n_soft_clipped = 0
+    n_forward_mapped = 0
+    n_reverse_mapped = 0
 
     try:
         for read in af.fetch(until_eof=True):
@@ -236,6 +239,14 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
                 if not read.is_unmapped:
                     mapqs.append(read.mapping_quality)
                     n_mapped_sample += 1
+                    if read.is_reverse:
+                        n_reverse_mapped += 1
+                    else:
+                        n_forward_mapped += 1
+                    # Soft-clipped detection: CIGAR op 4 = S
+                    cigar = read.cigartuples
+                    if cigar and any(op == 4 for op, _ in cigar):
+                        n_soft_clipped += 1
                 else:
                     n_unmapped_sample += 1
                 if read.query_length and read.query_length > 0:
@@ -489,6 +500,31 @@ def peek_sam_bam(path, is_compressed, opts, fmt=None):
         if cram_ref_uri:
             ref_hint = f" Expected: {cram_ref_uri}."
         warns.append(f"CRAM reference not found.{ref_hint} Set $REF_PATH or provide the reference FASTA.")
+
+    # Soft-clipping rate (high SC suggests wrong reference or untrimmed adapters)
+    if n_mapped_sample > 100:
+        sc_pct = n_soft_clipped / n_mapped_sample * 100
+        if sc_pct > 25:
+            warns.append(
+                f"High soft-clip rate ({sc_pct:.0f}% of reads) — possible "
+                f"wrong reference, untrimmed adapters, or contamination"
+            )
+        elif sc_pct > 10:
+            warns.append(
+                f"Elevated soft-clip rate ({sc_pct:.0f}% of reads) — review "
+                f"reference choice and adapter trimming"
+            )
+
+    # Strand bias (skews from 50/50 are unusual for most genomic libraries)
+    n_strand_total = n_forward_mapped + n_reverse_mapped
+    if n_strand_total > 1000:
+        fwd_pct = n_forward_mapped / n_strand_total * 100
+        if abs(fwd_pct - 50) > 15:
+            warns.append(
+                f"Strand bias: {fwd_pct:.1f}% forward / {100 - fwd_pct:.1f}% "
+                f"reverse (expected ~50/50 for most libraries)"
+            )
+
     if warns:
         print()
         for w in warns:

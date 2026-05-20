@@ -30,6 +30,7 @@ class FormatType(Enum):
 _EXT_MAP = {
     ".csv": FormatType.CSV,
     ".tsv": FormatType.TSV,
+    ".sf": FormatType.TSV,    # Salmon quant output
     ".bed": FormatType.BED,
     ".narrowpeak": FormatType.NARROWPEAK,
     ".broadpeak": FormatType.BROADPEAK,

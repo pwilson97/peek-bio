@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "peek-bio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Instant file previews for genomics data"
 readme = "README.md"
 license = {text = "MIT"}

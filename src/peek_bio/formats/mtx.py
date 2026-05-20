@@ -64,6 +64,110 @@ def _read_feature_types(path, is_compressed, max_lines=10000):
     return types
 
 
+def _read_mt_gene_indices(features_path, is_compressed):
+    """Identify mitochondrial gene row indices from a features.tsv file.
+
+    A gene is considered mitochondrial if its name (col 2 if present, else
+    col 1) starts with "MT-", "mt-", or "Mt-" (human, fly, mouse conventions).
+    Returns a set of 1-based row indices.
+    """
+    mt_indices = set()
+    with open_maybe_gzip(features_path, is_compressed) as f:
+        for i, line in enumerate(f, start=1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            # Prefer col 2 (gene symbol) if present, else col 1 (id)
+            name = cols[1] if len(cols) >= 2 else cols[0]
+            if name.startswith(("MT-", "mt-", "Mt-")):
+                mt_indices.add(i)
+    return mt_indices
+
+
+def _compute_mt_fraction(mtx_path, mtx_compressed, mt_row_indices,
+                          n_rows, n_cols, is_genes_in_rows,
+                          max_entries=5_000_000):
+    """Stream the MTX matrix and compute the per-cell mitochondrial fraction.
+
+    For 10x convention, genes are rows and cells are columns; if the matrix
+    is transposed (cells in rows), we swap. Skips computation if the
+    matrix has too many entries (returns None).
+
+    Returns dict with:
+      - median_mt_pct
+      - mean_mt_pct
+      - n_high_mt (cells with MT% > 20)
+      - pct_high_mt (fraction of cells with MT% > 20)
+      - n_cells_evaluated
+      - n_cells_with_total_zero
+    """
+    if not mt_row_indices:
+        return None
+
+    n_cells = n_cols if is_genes_in_rows else n_rows
+    if n_cells <= 0:
+        return None
+    total_per_cell = [0] * n_cells
+    mt_per_cell = [0] * n_cells
+
+    n_processed = 0
+    with open_maybe_gzip(mtx_path, mtx_compressed) as f:
+        # Skip header lines (% comments and the first dims line)
+        seen_dims = False
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("%"):
+                continue
+            if not seen_dims:
+                seen_dims = True  # the "rows cols nnz" line
+                continue
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            try:
+                r = int(parts[0])
+                c = int(parts[1])
+                v = float(parts[2])
+            except ValueError:
+                continue
+            n_processed += 1
+            if n_processed > max_entries:
+                return None
+            if is_genes_in_rows:
+                cell_idx = c - 1
+                gene_row = r
+            else:
+                cell_idx = r - 1
+                gene_row = c
+            if 0 <= cell_idx < n_cells:
+                total_per_cell[cell_idx] += v
+                if gene_row in mt_row_indices:
+                    mt_per_cell[cell_idx] += v
+
+    fractions = []
+    n_zero = 0
+    for total, mt in zip(total_per_cell, mt_per_cell):
+        if total > 0:
+            fractions.append(mt / total * 100)
+        else:
+            n_zero += 1
+
+    if not fractions:
+        return None
+
+    fractions.sort()
+    n = len(fractions)
+    return {
+        "median_mt_pct": fractions[n // 2],
+        "mean_mt_pct": sum(fractions) / n,
+        "n_high_mt": sum(1 for f in fractions if f > 20),
+        "pct_high_mt": sum(1 for f in fractions if f > 20) / n * 100,
+        "n_cells_evaluated": n,
+        "n_cells_with_total_zero": n_zero,
+    }
+
+
 def peek_mtx(path, is_compressed, opts):
     """Preview a Matrix Market (.mtx) file.
 
@@ -201,6 +305,34 @@ def peek_mtx(path, is_compressed, opts):
         if ex:
             explain("Average number of detected genes (non-zero entries) per cell. Typical range: 500-5,000 for scRNA-seq.")
 
+    # Mitochondrial fraction analysis (only for 10x layouts with features.tsv).
+    # Computed by streaming the MTX matrix; can be slow for huge files.
+    mt_stats = None
+    if is_10x and features_path and n_nonzero <= 5_000_000:
+        try:
+            mt_indices = _read_mt_gene_indices(features_path, ft_compressed)
+            if mt_indices:
+                # Determine orientation from the dims-vs-companion mapping
+                is_genes_in_rows = (n_features == n_rows)
+                mt_stats = _compute_mt_fraction(
+                    path, is_compressed, mt_indices,
+                    n_rows, n_cols, is_genes_in_rows,
+                )
+                if mt_stats is not None:
+                    section(
+                        "Mitochondrial %",
+                        f"median {mt_stats['median_mt_pct']:.1f}%, "
+                        f"mean {mt_stats['mean_mt_pct']:.1f}%  "
+                        f"({mt_stats['n_high_mt']:,} cells > 20%)"
+                    )
+                    if ex:
+                        explain([
+                            "Fraction of UMI counts coming from mitochondrial genes per cell.",
+                            "High MT% (>20%) typically indicates dying or stressed cells.",
+                        ])
+        except Exception:
+            mt_stats = None
+
     # Feature types from features.tsv (10x v3 format)
     if features_path:
         feature_types = _read_feature_types(features_path, ft_compressed)
@@ -233,6 +365,18 @@ def peek_mtx(path, is_compressed, opts):
         mean_per_cell = n_nonzero / n_cells
         if mean_per_cell < 200:
             warns.append(f"Low gene detection ({int(mean_per_cell)} genes/cell). Possible low-quality cells.")
+    # Mitochondrial fraction QC
+    if mt_stats is not None:
+        if mt_stats["median_mt_pct"] > 20:
+            warns.append(
+                f"High median mitochondrial fraction ({mt_stats['median_mt_pct']:.1f}%). "
+                f"Many cells may be dying or stressed."
+            )
+        elif mt_stats["pct_high_mt"] > 20:
+            warns.append(
+                f"{mt_stats['pct_high_mt']:.0f}% of cells have MT% > 20. "
+                f"Consider tightening cell filtering."
+            )
     if not barcodes_path and not features_path:
         warns.append("No companion files found (barcodes.tsv, features.tsv). Is this a 10x directory?")
     if warns:
